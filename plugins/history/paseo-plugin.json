@@ -1,0 +1,8 @@
+{
+  "id": "paseo-history",
+  "description": "One sidebar row for workspace history and new workspaces",
+  "requirements": {
+    "paseo": ">=0.16.2"
+  },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+}
