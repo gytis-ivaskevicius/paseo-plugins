@@ -1,0 +1,7 @@
+{
+  "id": "paseo-recent-agents",
+  "description": "A flat sidebar view of all agents, newest activity first, with pinning",
+  "requirements": {
+    "paseo": ">=0.16.2"
+  }
+}

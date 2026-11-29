@@ -1,0 +1,43 @@
+{
+  "name": "paseo-recent-agents",
+  "version": "0.1.0",
+  "description": "Paseo plugin: one flat sidebar list of workspaces, newest activity first",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gytis-ivaskevicius/paseo-plugins.git",
+    "directory": "plugins/recent-agents"
+  },
+  "homepage": "https://github.com/gytis-ivaskevicius/paseo-plugins/tree/main/plugins/recent-agents#readme",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "sidebar",
+    "agents",
+    "workspaces"
+  ],
+  "type": "module",
+  "files": [
+    "paseo-plugin.json",
+    "index.client.tsx",
+    "client/",
+    "README.md",
+    "!**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "0.16.2",
+    "@getpaseo/plugin": "0.16.2",
+    "@types/node": "^26.5.0",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^7.0.2"
+  }
+}
