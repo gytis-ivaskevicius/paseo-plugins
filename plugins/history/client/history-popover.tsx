@@ -310,8 +310,7 @@ function PopoverContent({
               style={({ pressed }) => [
                 styles.hostChip,
                 {
-                  backgroundColor:
-                    hostFilter === "all" ? colors.surface2 : "transparent",
+                  backgroundColor: hostFilter === "all" ? colors.surface2 : "transparent",
                   borderColor: colors.border,
                   opacity: pressed ? 0.7 : 1,
                 },
@@ -321,8 +320,7 @@ function PopoverContent({
                 style={[
                   styles.hostChipText,
                   {
-                    color:
-                      hostFilter === "all" ? colors.foreground : colors.foregroundMuted,
+                    color: hostFilter === "all" ? colors.foreground : colors.foregroundMuted,
                   },
                 ]}
               >
@@ -333,100 +331,34 @@ function PopoverContent({
         </View>
       ) : null}
 
-      <View
-        style={[
-          styles.searchRow,
-          { backgroundColor: colors.surface1, borderColor: colors.border },
-        ]}
-      >
-        <Text style={[styles.searchIcon, { color: colors.foregroundMuted }]}>⌕</Text>
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search history"
-          placeholderTextColor={colors.foregroundMuted}
-          style={[styles.searchInput, { color: colors.foreground }]}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {search ? (
-          <Pressable onPress={() => setSearch("")} style={styles.iconButton}>
-            <Text style={[styles.iconText, { color: colors.foregroundMuted }]}>×</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => setReloadKey((key) => key + 1)}
-            style={styles.iconButton}
-            accessibilityLabel="Refresh history"
-          >
-            <Text style={[styles.iconText, { color: colors.foregroundMuted }]}>↻</Text>
-          </Pressable>
-        )}
-      </View>
-
-      <View style={styles.tabsRow}>
-        <View style={styles.tabs}>
-          {TABS.map((item) => {
-          const selected = tab === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              onPress={() => setTab(item.id)}
-              style={({ pressed }) => [
-                styles.tab,
-                {
-                  backgroundColor: selected ? colors.surface2 : "transparent",
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabLabel,
-                  { color: selected ? colors.foreground : colors.foregroundMuted },
-                ]}
-              >
-                {item.label}
-              </Text>
-              {item.id === "archived" && archivedCount > 0 ? (
-                <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
-                  {archivedCount}
-                  {hasMore ? "+" : ""}
-                </Text>
-              ) : null}
-                {item.id === "recent" && recentCount > 0 ? (
-                  <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
-                    {recentCount}
-                  </Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowProjects((shown) => !shown)}
-          style={({ pressed }) => [
-            styles.newChip,
-            {
-              backgroundColor: showProjects ? colors.surface2 : "transparent",
-              borderColor: colors.border,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Text style={[styles.newChipText, { color: colors.accent }]}>+ New</Text>
-          <Text style={[styles.chevron, { color: colors.foregroundMuted }]}>
-            {showProjects ? "▴" : "▾"}
-          </Text>
-        </Pressable>
-      </View>
-
       {showProjects ? (
-        <View style={[styles.projectList, { borderColor: colors.border }]}>
-          {projects.length > 0 ? (
-            <ScrollView style={styles.projectScroll} nestedScrollEnabled>
-              {projects.map((project) => (
+        <>
+          <View style={styles.modeRow}>
+            <Text style={[styles.modeTitle, { color: colors.foreground }]}>
+              New workspace
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowProjects(false)}
+              style={({ pressed }) => [styles.modeLink, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Text style={[styles.modeLinkText, { color: colors.foregroundMuted }]}>
+                History ›
+              </Text>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+            {projects.length === 0 ? (
+              <View style={styles.empty}>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  No projects on this host
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>
+                  Add one from Paseo's new-workspace screen.
+                </Text>
+              </View>
+            ) : (
+              projects.map((project) => (
                 <ProjectRow
                   key={project.key}
                   projectRef={project}
@@ -436,67 +368,157 @@ function PopoverContent({
                     paseo.projects.ref(project).open();
                   }}
                 />
-              ))}
-            </ScrollView>
-          ) : (
-            <Text style={[styles.noProjects, { color: colors.foregroundMuted }]}>
-              No projects on the selected host. Add one from Paseo's new-workspace screen.
-            </Text>
-          )}
-        </View>
-      ) : null}
-
-
-      {error ? (
-        <View style={[styles.errorBox, { borderColor: colors.statusDanger }]}>
-          <Text style={[styles.errorText, { color: colors.statusDanger }]} numberOfLines={3}>
-            {error}
-          </Text>
-          <Pressable onPress={() => setReloadKey((key) => key + 1)}>
-            <Text style={[styles.retryText, { color: colors.accent }]}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-        {loading && entries.length === 0 ? (
-          <View style={styles.empty}>
-            <ActivityIndicator color={colors.accent} />
-          </View>
-        ) : null}
-
-        {!loading && visibleEntries.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{emptyTitle}</Text>
-            <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>{emptyHint}</Text>
-          </View>
-        ) : null}
-
-        {visibleEntries.map((item) => (
-          <HistoryRow
-            key={`${item.hostId}:${item.entry.agent.id}`}
-            entry={item.entry}
-            hostLabel={hostFilter === "all" ? hostLabel(item.hostId) : null}
-            colors={colors}
-            onPress={() => openEntry(item, close)}
-          />
-        ))}
-
-        {hasMore ? (
-          <Pressable
-            onPress={loadMore}
-            disabled={loadingMore}
-            style={({ pressed }) => [
-              styles.loadMore,
-              { opacity: pressed || loadingMore ? 0.6 : 1 },
+              ))
+            )}
+          </ScrollView>
+        </>
+      ) : (
+        <>
+          <View
+            style={[
+              styles.searchRow,
+              { backgroundColor: colors.surface1, borderColor: colors.border },
             ]}
           >
-            <Text style={[styles.loadMoreText, { color: colors.foregroundMuted }]}>
-              {loadingMore ? "Loading…" : "Load older history"}
-            </Text>
-          </Pressable>
-        ) : null}
-      </ScrollView>
+            <Text style={[styles.searchIcon, { color: colors.foregroundMuted }]}>⌕</Text>
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search history"
+              placeholderTextColor={colors.foregroundMuted}
+              style={[styles.searchInput, { color: colors.foreground }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {search ? (
+              <Pressable onPress={() => setSearch("")} style={styles.iconButton}>
+                <Text style={[styles.iconText, { color: colors.foregroundMuted }]}>×</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => setReloadKey((key) => key + 1)}
+                style={styles.iconButton}
+                accessibilityLabel="Refresh history"
+              >
+                <Text style={[styles.iconText, { color: colors.foregroundMuted }]}>↻</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.tabsRow}>
+            <View style={styles.tabs}>
+              {TABS.map((item) => {
+                const selected = tab === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => setTab(item.id)}
+                    style={({ pressed }) => [
+                      styles.tab,
+                      {
+                        backgroundColor: selected ? colors.surface2 : "transparent",
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tabLabel,
+                        { color: selected ? colors.foreground : colors.foregroundMuted },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                    {item.id === "archived" && archivedCount > 0 ? (
+                      <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
+                        {archivedCount}
+                        {hasMore ? "+" : ""}
+                      </Text>
+                    ) : null}
+                    {item.id === "recent" && recentCount > 0 ? (
+                      <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
+                        {recentCount}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowProjects(true)}
+              style={({ pressed }) => [
+                styles.newChip,
+                {
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.newChipText, { color: colors.accent }]}>+ New</Text>
+              <Text style={[styles.chevron, { color: colors.foregroundMuted }]}>▾</Text>
+            </Pressable>
+          </View>
+
+          {error ? (
+            <View style={[styles.errorBox, { borderColor: colors.statusDanger }]}>
+              <Text
+                style={[styles.errorText, { color: colors.statusDanger }]}
+                numberOfLines={3}
+              >
+                {error}
+              </Text>
+              <Pressable onPress={() => setReloadKey((key) => key + 1)}>
+                <Text style={[styles.retryText, { color: colors.accent }]}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+            {loading && entries.length === 0 ? (
+              <View style={styles.empty}>
+                <ActivityIndicator color={colors.accent} />
+              </View>
+            ) : null}
+
+            {!loading && visibleEntries.length === 0 ? (
+              <View style={styles.empty}>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  {emptyTitle}
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>
+                  {emptyHint}
+                </Text>
+              </View>
+            ) : null}
+
+            {visibleEntries.map((item) => (
+              <HistoryRow
+                key={`${item.hostId}:${item.entry.agent.id}`}
+                entry={item.entry}
+                hostLabel={hostFilter === "all" ? hostLabel(item.hostId) : null}
+                colors={colors}
+                onPress={() => openEntry(item, close)}
+              />
+            ))}
+
+            {hasMore ? (
+              <Pressable
+                onPress={loadMore}
+                disabled={loadingMore}
+                style={({ pressed }) => [
+                  styles.loadMore,
+                  { opacity: pressed || loadingMore ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[styles.loadMoreText, { color: colors.foregroundMuted }]}>
+                  {loadingMore ? "Loading…" : "Load older history"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </>
+      )}
     </View>
   );
 }
@@ -639,13 +661,15 @@ function HistoryRow({
 const styles = StyleSheet.create({
   root: { width: 320, maxWidth: "100%", gap: 7 },
   chevron: { fontSize: 9, opacity: 0.8 },
-  projectList: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
-    overflow: "hidden",
+  modeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
   },
-  noProjects: { fontSize: 10, lineHeight: 14, paddingHorizontal: 8, paddingVertical: 7 },
-  projectScroll: { maxHeight: 170 },
+  modeTitle: { fontSize: 12, fontWeight: "600" },
+  modeLink: { paddingVertical: 2 },
+  modeLinkText: { fontSize: 10, fontWeight: "600" },
   projectRow: {
     paddingHorizontal: 8,
     paddingVertical: 6,
