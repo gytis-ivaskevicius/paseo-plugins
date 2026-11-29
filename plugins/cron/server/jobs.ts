@@ -22,6 +22,7 @@ import {
   stopAll,
   stopRun,
 } from "./scheduler";
+import { listSchedulesHandler } from "./schedules";
 import {
   LOG_TAIL_BYTES,
   clearLog,
@@ -279,7 +280,10 @@ export async function clearJobLogHandler(input: { id: string }): Promise<Record<
  * the sidebar's minute-by-minute poll stays cheap and does not touch the
  * scheduler.
  */
-export async function readJobHealthHandler(): Promise<{ failing: { id: string; name: string }[] }> {
+export async function readJobHealthHandler(): Promise<{
+  failing: { id: string; name: string }[];
+  failingSchedules: { id: string; name: string }[];
+}> {
   const [jobs, acks] = await Promise.all([readJobs(), readAcks()]);
   const checked = await Promise.all(
     jobs.map(async function check(job): Promise<{ id: string; name: string } | null> {
@@ -293,7 +297,16 @@ export async function readJobHealthHandler(): Promise<{ failing: { id: string; n
   for (const entry of checked) {
     if (entry !== null) failing.push(entry);
   }
-  return { failing };
+  let failingSchedules: { id: string; name: string }[] = [];
+  try {
+    const { schedules } = await listSchedulesHandler();
+    failingSchedules = schedules
+      .filter((schedule) => schedule.runs[0]?.status === "failed")
+      .map((schedule) => ({ id: schedule.id, name: schedule.name }));
+  } catch (error) {
+    console.warn(`[paseo-cron] could not check agent schedules: ${errorMessage(error)}`);
+  }
+  return { failing, failingSchedules };
 }
 
 /**

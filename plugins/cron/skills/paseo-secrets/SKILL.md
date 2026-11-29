@@ -5,7 +5,7 @@ description: Manage entries in the local pass store. Use for listing, reading, a
 
 # Paseo Secrets
 
-Users can add, edit, reveal, copy, and delete entries in the Paseo **Secrets** screen. Agents use `pass` from bash; the plugin has no separate CLI.
+Users can add, edit, reveal, copy, and delete entries from the **Secrets** button on Paseo's **Cron jobs** screen. Agents use `pass` from bash; the plugin has no separate CLI.
 
 ```bash
 pass ls

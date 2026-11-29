@@ -10,7 +10,7 @@ A personal workbench for AI-assisted work, built as [Paseo](https://paseo.sh) pl
 
 ## Approach
 
-- One plugin per operational surface, installed independently, sharing no runtime state. A failing plugin must not take the others down.
+- One plugin per operational surface, installed independently, sharing no runtime state. A failing plugin must not take the others down. Cron is the exception: shell commands, agent prompts, and the secrets they read are one operator routine under one sidebar row.
 - The daemon is the execution host: timers, `pass` reads, and `gh` calls run server-side. The client renders and issues intents.
 - Local-first. State lives in `$PASEO_HOME/plugin-data/<id>/`, secrets stay in `pass`, and there is no hosted backend.
 - No AI logic in the plugins. They surface work and start sessions; the agents do the reasoning.
@@ -19,8 +19,7 @@ A personal workbench for AI-assisted work, built as [Paseo](https://paseo.sh) pl
 
 ### Shipped
 
-- **Cron jobs** — shell commands on a cron expression or fixed interval, scheduled and run by the Paseo daemon itself, with history and a failing-job badge ([plugins/cron](../plugins/cron/OVERVIEW.md)).
-- **Secrets** — browse, reveal, add, edit, and delete entries in a `pass` store without decrypting the index ([plugins/secrets](../plugins/secrets/README.md)).
+- **Cron jobs** — one flat list of shell commands and native Paseo agent schedules on a cron expression or fixed interval, with history, a failing-job badge, and a button that opens `pass` entry management ([plugins/cron](../plugins/cron/OVERVIEW.md)).
 
 ### Planned
 
@@ -50,3 +49,4 @@ A personal workbench for AI-assisted work, built as [Paseo](https://paseo.sh) pl
 - The GitHub plugin requires `gh` on the daemon's PATH, authenticated with `repo` and `read:org`.
 - The GitHub worklist has no read/snooze state and no history; closed items simply disappear.
 - Nothing here is sandboxed or permissioned. Trust is per-plugin and manual.
+- The plugin SDK has no schedule API; the cron plugin manages native schedules through the `paseo schedule` CLI, so the CLI's fields and filters bound what the screen can offer.

@@ -1,64 +1,75 @@
 import { describe, expect, it } from "vitest";
 
-import { JOBS_SCREEN_ID, jobsScreenInput, paneFor, paneJobId, requestedJobId } from "./screen";
+import {
+  JOBS_SCREEN_ID,
+  jobKey,
+  jobsScreenInput,
+  paneFor,
+  paneItem,
+  requestedItem,
+  scheduleKey,
+} from "./screen";
 
-describe("requestedJobId", () => {
-  it("reads the job param", () => {
-    expect(requestedJobId({ job: "nightly-backup" })).toBe("nightly-backup");
+describe("requestedItem", () => {
+  it("reads both kinds from the item param", () => {
+    expect(requestedItem({ job: "nightly-backup" })).toBe("job:nightly-backup");
+    expect(requestedItem({ job: scheduleKey("abc") })).toBe("schedule:abc");
   });
 
   it("is null for no param or an empty one", () => {
-    expect(requestedJobId({})).toBeNull();
-    expect(requestedJobId({ job: "" })).toBeNull();
+    expect(requestedItem({})).toBeNull();
+    expect(requestedItem({ job: "" })).toBeNull();
   });
 });
 
 describe("jobsScreenInput", () => {
-  it("names the job, or none", () => {
-    expect(jobsScreenInput("nightly-backup")).toEqual({
+  it("names the item, or none", () => {
+    expect(jobsScreenInput(jobKey("nightly-backup"))).toEqual({
       screenId: JOBS_SCREEN_ID,
-      params: { job: "nightly-backup" },
+      params: { job: "job:nightly-backup" },
     });
     expect(jobsScreenInput(null)).toEqual({ screenId: JOBS_SCREEN_ID, params: {} });
   });
 
-  it("round-trips through requestedJobId", () => {
-    expect(requestedJobId(jobsScreenInput("a").params ?? {})).toBe("a");
-    expect(requestedJobId(jobsScreenInput(null).params ?? {})).toBeNull();
+  it("round-trips through requestedItem", () => {
+    expect(requestedItem(jobsScreenInput(jobKey("a")).params ?? {})).toBe("job:a");
+    expect(requestedItem(jobsScreenInput(scheduleKey("b")).params ?? {})).toBe("schedule:b");
+    expect(requestedItem(jobsScreenInput(null).params ?? {})).toBeNull();
   });
 });
 
-describe("paneJobId", () => {
-  it("is the job a view or an edit is about", () => {
-    expect(paneJobId({ kind: "view", id: "a" })).toBe("a");
-    expect(paneJobId({ kind: "edit", id: "a" })).toBe("a");
+describe("paneItem", () => {
+  it("is the item a view or an edit is about", () => {
+    expect(paneItem({ kind: "view", id: jobKey("a") })).toBe("job:a");
+    expect(paneItem({ kind: "edit", id: scheduleKey("b") })).toBe("schedule:b");
   });
 
-  it("is null for the empty pane and the new-job form", () => {
-    expect(paneJobId({ kind: "empty" })).toBeNull();
-    expect(paneJobId({ kind: "new" })).toBeNull();
+  it("is null for the empty pane and the new form", () => {
+    expect(paneItem({ kind: "empty" })).toBeNull();
+    expect(paneItem({ kind: "new" })).toBeNull();
   });
 });
 
 describe("paneFor", () => {
-  it("keeps a pane already about the requested job, so an open form survives", () => {
-    const editing = { kind: "edit", id: "a" } as const;
-    expect(paneFor("a", editing)).toBe(editing);
+  it("keeps a pane already about the requested item, so an open form survives", () => {
+    const editing = { kind: "edit", id: jobKey("a") } as const;
+    expect(paneFor(jobKey("a"), editing)).toBe(editing);
   });
 
-  it("keeps the new-job form when no job is requested", () => {
+  it("keeps the new form when no item is requested", () => {
     const creating = { kind: "new" } as const;
     expect(paneFor(null, creating)).toBe(creating);
   });
 
-  it("opens the requested job's detail over anything else", () => {
-    expect(paneFor("b", { kind: "edit", id: "a" })).toEqual({ kind: "view", id: "b" });
-    expect(paneFor("b", { kind: "new" })).toEqual({ kind: "view", id: "b" });
-    expect(paneFor("b", { kind: "empty" })).toEqual({ kind: "view", id: "b" });
+  it("opens the requested item's detail over anything else", () => {
+    const requested = scheduleKey("b");
+    expect(paneFor(requested, { kind: "edit", id: jobKey("a") })).toEqual({ kind: "view", id: requested });
+    expect(paneFor(requested, { kind: "new" })).toEqual({ kind: "view", id: requested });
+    expect(paneFor(requested, { kind: "empty" })).toEqual({ kind: "view", id: requested });
   });
 
-  it("closes a job's pane when no job is requested", () => {
-    expect(paneFor(null, { kind: "view", id: "a" })).toEqual({ kind: "empty" });
-    expect(paneFor(null, { kind: "edit", id: "a" })).toEqual({ kind: "empty" });
+  it("closes an item's pane when no item is requested", () => {
+    expect(paneFor(null, { kind: "view", id: jobKey("a") })).toEqual({ kind: "empty" });
+    expect(paneFor(null, { kind: "edit", id: scheduleKey("a") })).toEqual({ kind: "empty" });
   });
 });

@@ -157,6 +157,7 @@ export const readJobHealth = defineRpc({
   input: z.object({}),
   output: z.object({
     failing: z.array(z.object({ id: z.string(), name: z.string() })),
+    failingSchedules: z.array(z.object({ id: z.string(), name: z.string() })),
   }),
 });
 

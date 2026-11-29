@@ -6,7 +6,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { useFailingJobs } from "./failure-alert";
 import { lastJobsScreenInput } from "./jobs";
-import { JOBS_SCREEN_ID, jobsScreenInput } from "./screen";
+import { JOBS_SCREEN_ID, jobKey, jobsScreenInput, scheduleKey } from "./screen";
 
 const IDLE_ICON = "CalendarClock";
 const FAILING_ICON = "CalendarX2";
@@ -48,7 +48,7 @@ export function JobsSidebarItem({ theme, currentScreen, openScreen, openPopover 
           <Pressable
             style={styles.badge}
             accessibilityRole="button"
-            accessibilityLabel={`${count} failing ${count === 1 ? "job" : "jobs"}`}
+            accessibilityLabel={`${count} failing ${count === 1 ? "schedule" : "schedules"}`}
             onPress={() => openPopover(FailingJobsPopover)}
           >
             <Text style={styles.badgeText}>{count}</Text>
@@ -94,7 +94,7 @@ function FailingJobsPopover({ theme, openScreen }: PluginPopoverProps) {
   return (
     <View style={styles.list}>
       <Text style={styles.heading}>
-        {failing.length === 1 ? "1 job failed its last run" : `${failing.length} jobs failed their last run`}
+        {failing.length === 1 ? "1 schedule failed its last run" : `${failing.length} schedules failed their last run`}
       </Text>
       {failing.map((job) => (
         <Pressable
@@ -102,7 +102,7 @@ function FailingJobsPopover({ theme, openScreen }: PluginPopoverProps) {
           style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
           accessibilityRole="button"
           accessibilityLabel={`Open ${job.name}`}
-          onPress={() => openScreen(jobsScreenInput(job.id))}
+          onPress={() => openScreen(jobsScreenInput(job.kind === "command" ? jobKey(job.id) : scheduleKey(job.id)))}
         >
           <Icon name={FAILING_ICON} size={15} color={theme.colors.statusDanger} />
           <Text style={styles.name} numberOfLines={1}>

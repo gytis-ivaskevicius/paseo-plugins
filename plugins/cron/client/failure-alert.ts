@@ -16,10 +16,12 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { useSyncExternalStore } from "react";
 
 import { readJobHealth } from "../shared/jobs";
+import { type ItemKind, jobKey, scheduleKey } from "./screen";
 
 export interface FailingJob {
   id: string;
   name: string;
+  kind: ItemKind;
 }
 
 /**
@@ -52,7 +54,10 @@ function snapshot(): readonly FailingJob[] {
 function publish(next: readonly FailingJob[]): void {
   const same =
     next.length === failing.length &&
-    next.every((job, index) => job.id === failing[index]?.id && job.name === failing[index]?.name);
+    next.every(
+      (job, index) =>
+        job.id === failing[index]?.id && job.name === failing[index]?.name && job.kind === failing[index]?.kind,
+    );
   if (same) return;
   failing = next.length === 0 ? NONE : next;
   listeners.forEach((listener) => listener());
@@ -98,7 +103,12 @@ export function startFailureAlert(client: PluginClientContext): PluginCleanup {
     try {
       const health = await client.rpc(readJobHealth, {});
       lastWarning = null;
-      if (!stopped) publish(health.failing);
+      if (!stopped) {
+        publish([
+          ...health.failing.map((job) => ({ ...job, kind: "command" as const })),
+          ...health.failingSchedules.map((schedule) => ({ ...schedule, kind: "agent" as const })),
+        ]);
+      }
     } catch (error) {
       // A disconnected daemon or a plugin mid-reload: keep the count we have
       // rather than claiming everything is well.

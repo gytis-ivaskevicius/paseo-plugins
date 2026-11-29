@@ -1,8 +1,9 @@
 # AGENTS.md
 
-A Paseo plugin that adds a **Cron jobs** screen and sidebar row: shell
-commands on a cron expression or a fixed interval, run by the Paseo daemon
-itself. There is no launchd, systemd or crontab involvement anywhere.
+A Paseo plugin that adds one **Cron jobs** screen and sidebar row for shell
+commands held by the daemon and native Paseo agent schedules, with a button
+that opens `pass` entry management. There is no launchd, systemd or crontab
+involvement anywhere.
 
 Forked from `gpambrozio/paseo-plugins/launchd-jobs`; the client, the cron parser
 and the failure badge are its work.
@@ -11,19 +12,27 @@ and the failure badge are its work.
 
 | File                       | What it owns                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------- |
-| `index.server.ts` / `index.client.tsx` | Wiring only — the nine RPC contracts, the scheduler's start/stop, the screen and row. |
+| `index.server.ts` / `index.client.tsx` | Wiring only — every RPC contract, the scheduler's start/stop, the screen and row. |
 | `shared/jobs.ts`           | The zod contracts and the `Job` shape both halves agree on.                    |
+| `shared/schedules.ts`      | Zod contracts for native Paseo schedules; reuses `ScheduleSpecSchema`.         |
+| `shared/secrets.ts`        | Moved from `paseo-secrets`: the four secrets RPC contracts and name validation. |
 | `shared/cron.ts`           | Five-field parsing and the sentences the form previews. No Node imports.       |
 | `server/store.ts`          | `jobs.json`, the log and run files, acknowledgements, atomic writes.           |
 | `server/scheduler.ts`      | Croner instances, `spawn`, streaming into the log, the run record, overlap guard. |
 | `server/jobs.ts`           | The handlers, slugging, and the `Job` composition the screen renders.          |
+| `server/schedules.ts`      | Native schedules through `paseo schedule --json`; only changed fields go to `update`. |
+| `server/secrets.ts`        | Moved from `paseo-secrets`: `pass` list, read, write and delete.                |
 | `server/data-dir.ts`       | `$PASEO_HOME/plugin-data/paseo-cron/`.                                         |
-| `client/jobs.tsx`          | The screen: list, detail pane, create/edit form.                              |
+| `client/jobs.tsx`          | The one screen: flat list, both detail panes, one create/edit form.            |
+| `client/schedules.tsx`     | The agent-schedule row and detail pane.                                       |
+| `client/providers.ts`      | Provider/model choices discovered through `usePaseo().providers`.             |
+| `client/secrets.tsx`       | Moved from `paseo-secrets`; now a modal opened from the screen's button.       |
 | `client/screen.ts`         | The screen id, the `job` param, and how that param seeds the pane.             |
 | `client/sidebar-item.tsx`  | The sidebar row, its failing-count badge and the popover.                      |
 | `client/log-follow.ts`     | Follow mode: the `tail -f` terminal behind the log pane.                       |
-| `client/failure-alert.ts`  | The 60-second health poll and the store of failing jobs.                       |
+| `client/failure-alert.ts`  | The 60-second health poll and the store of failing jobs and schedules.        |
 | `server/jobs.test.ts`      | End-to-end: store, arming, spawning, history, health, delete.                  |
+| `server/schedules.test.ts` | CLI arguments and errors through a fake `paseo` on `PATH`.                     |
 | `server/host-imports.test.ts` | The import-graph check every plugin in this repo carries.                    |
 
 ## The daemon is the scheduler
@@ -46,7 +55,7 @@ That has three consequences that the code must keep true:
 - **Overlaps are skipped, not queued.** `fire` checks the running set first and
   writes a skip line. A job slower than its interval is a mis-set schedule.
 
-## Schedules
+## Two kinds of schedule
 
 Cron expressions are five fields, validated by `shared/cron.ts` for the form and
 by constructing a `Cron` in `assertSchedulable` for the server. Fixed intervals
@@ -61,6 +70,13 @@ all.
 
 A job that cannot be armed (`problem !== null`) still lives in the store, so the
 user can see and fix it; it simply has no timer.
+
+Agent schedules are owned by Paseo, not by this plugin: every operation calls
+`paseo schedule <command> --json` and reads the CLI's stdout, or its stderr for
+an error's `userMessage`. `schedule ls` already filters out heartbeats, so the
+plugin must not reimplement the filter. An edit sends only fields the form
+changed: the CLI cannot express expiry, maximum runs or archive-on-finish, and
+a full rewrite would silently drop them.
 
 ## The store
 

@@ -2,15 +2,15 @@
 
 [![ci](https://github.com/gytis-ivaskevicius/paseo-cron/actions/workflows/ci.yml/badge.svg)](https://github.com/gytis-ivaskevicius/paseo-cron/actions/workflows/ci.yml)
 
-A Paseo plugin that schedules shell commands **without an operating-system
-scheduler**. No launchd agents, no systemd timers, no crontab: the Paseo daemon
-holds the timers inside the plugin's own server process and spawns the commands
-itself, so the same plugin works on macOS, Linux and Windows and keeps the job
-list, logs and history in one portable place.
+A Paseo plugin with one **Cron jobs** screen for all recurring work: shell
+commands held by the daemon, and agent prompts held by Paseo's own scheduler.
+One sidebar row, one flat list, no second tab. A **Secrets** button opens entry
+management for the operator's `pass` store.
 
-It adds a **Cron jobs** screen: create a job with a name, a command, a
-working directory and either a cron expression or a fixed interval. The screen
-shows the next run, the last twenty runs with exit codes, and the log.
+Create either kind with a name, working directory and cron expression or fixed
+interval; a shell job needs a command, an agent schedule needs a prompt and
+provider. The detail pane shows the next run, recent runs and, for shell jobs,
+the log tail.
 
 A fork of [gpambrozio/paseo-plugins' `launchd-jobs`](https://github.com/gpambrozio/paseo-plugins/tree/main/launchd-jobs),
 which is a front for launchd on macOS. The screen, the cron parser, the run
@@ -22,8 +22,8 @@ history and the failure badge are its work.
 paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/cron
 ```
 
-Installing from Git runs the manifest's `build` step, which installs the one
-runtime dependency (`croner`) from the committed lock. For local development,
+Installing from Git runs the manifest's `build` step, which installs the
+runtime dependencies from the committed lock. For local development,
 point at the directory instead — a directory install runs no build step, so run
 `npm ci --omit=dev` there first:
 
@@ -33,9 +33,10 @@ paseo plugin reload paseo-cron      # after editing the source
 ```
 
 Then enable plugins on the daemon if you have not already (Settings → Plugins).
-Requires Paseo 0.11 or newer on the daemon and on whatever you view the jobs on.
+Requires Paseo 0.15 or newer on the daemon and on whatever you view the jobs
+on, plus the `paseo` CLI on the daemon's `PATH` for agent schedules.
 
-## What a job is
+## What a shell job is
 
 A job is one entry in `$PASEO_HOME/plugin-data/paseo-cron/jobs.json` and one
 timer in the daemon's plugin subprocess:
@@ -56,7 +57,14 @@ so it reads the same startup files a terminal would and finds the same `PATH` �
 the usual reason a scheduled command works by hand and fails on a timer. `cwd`
 may start with `~/`; without one the command starts in your home directory.
 
-### Schedules
+## What an agent schedule is
+
+An agent schedule is a Paseo schedule for a new agent: a prompt, provider,
+working directory and cadence, stored in `$PASEO_HOME/schedules/` and managed
+with `paseo schedule`. It appears in the same list as shell jobs. Heartbeats
+and schedules aimed at an existing agent are not shown here.
+
+## Cadences
 
 **Cron expression**, five fields: minute, hour, day of month, month, weekday.
 Lists (`1,15`), ranges (`9-17`), steps (`*/15`, `9-17/2`) and three-letter names
@@ -111,12 +119,19 @@ that hangs or misbehaves does not block its own next run. The job keeps its
 schedule; the run is recorded with a non-zero exit and a `killed by SIGTERM`
 line in the log.
 
-## When a job fails
+## When a schedule fails
 
-A job whose most recent run exited non-zero shows a red count beside **Scheduled
-jobs** and a crossed-out calendar icon. Tapping the count lists the failing
-jobs. Opening a job acknowledges the failure; it comes back if the job fails
-again. The count is checked about once a minute.
+A shell job or agent schedule whose last run failed shows a red count beside
+**Cron jobs** and a crossed-out calendar icon. Tapping the count lists them.
+Opening a failing shell job acknowledges it; it comes back if it fails again.
+The count is checked about once a minute.
+
+## Secrets
+
+The **Secrets** button opens a modal over the same screen. It lists, adds,
+reveals, copies, edits and deletes entries in the operator's `pass` store.
+Listing never decrypts values; writing pipes them to `pass insert -m -f` on
+stdin. There is no secret templating in job commands.
 
 ## Removing
 
@@ -126,8 +141,10 @@ reinstall finds them.
 
 ## Limitations
 
-- Jobs run only while the daemon runs. There is no catch-up for time the daemon
-  was stopped.
-- One daemon, one set of jobs. Jobs are per host, like everything else in Paseo.
+- Shell jobs run only while the daemon runs; there is no catch-up for time it
+  was stopped. Paseo's own schedules follow Paseo's rules.
+- One daemon, one set of schedules. They are per host, like everything else in
+  Paseo.
 - No seconds-level cron fields; use a fixed interval for sub-minute precision.
-- A running job cannot be killed from the screen yet.
+- Agent schedule edits send only the fields the form changed, so settings the
+  form cannot show — expiry, maximum runs and archive-on-finish — are kept.

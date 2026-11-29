@@ -1,8 +1,8 @@
 {
   "id": "paseo-cron",
-  "description": "Cron jobs for shell commands, run by the Paseo daemon on any OS",
+  "description": "One list of shell-command jobs and native Paseo agent schedules, with a pass secret manager",
   "requirements": {
-    "paseo": ">=0.11.0"
+    "paseo": ">=0.15.0"
   },
   "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
 }

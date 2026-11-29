@@ -537,7 +537,12 @@ function EntryModal({
   );
 }
 
-export function SecretsScreen({ theme, layout }: PluginScreenProps) {
+export function SecretsModal({
+  theme,
+  layout,
+  open,
+  onClose,
+}: Pick<PluginScreenProps, "theme" | "layout"> & { open: boolean; onClose: () => void }) {
   const styles = useStyles({ theme, layout });
   const listSecrets = useRpc(secretsList);
   const toast = useToast();
@@ -655,25 +660,29 @@ export function SecretsScreen({ theme, layout }: PluginScreenProps) {
   );
 
   return (
-    <View style={styles.screen}>
-      {layout.compact && selected ? (
-        <View style={styles.body}>{detail}</View>
-      ) : (
-        <View style={styles.body}>
-          {listPane}
-          {layout.compact ? null : detail}
+    <Modal title="Secrets" open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <Modal.Content scrollable={false}>
+        <View style={styles.screen}>
+          {layout.compact && selected ? (
+            <View style={styles.body}>{detail}</View>
+          ) : (
+            <View style={styles.body}>
+              {listPane}
+              {layout.compact ? null : detail}
+            </View>
+          )}
+          {adding ? (
+            <EntryModal
+              theme={theme}
+              layout={layout}
+              onClose={() => setAdding(false)}
+              onSaved={async (name) => {
+                await saved(name);
+              }}
+            />
+          ) : null}
         </View>
-      )}
-      {adding ? (
-        <EntryModal
-          theme={theme}
-          layout={layout}
-          onClose={() => setAdding(false)}
-          onSaved={async (name) => {
-            await saved(name);
-          }}
-        />
-      ) : null}
-    </View>
+      </Modal.Content>
+    </Modal>
   );
 }

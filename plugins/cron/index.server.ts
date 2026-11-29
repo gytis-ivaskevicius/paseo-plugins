@@ -28,6 +28,36 @@ import {
   stopJob,
   updateJob,
 } from "./shared/jobs";
+import {
+  createSchedule,
+  deleteSchedule,
+  listSchedules,
+  pauseSchedule,
+  resumeSchedule,
+  runScheduleOnce,
+  updateSchedule,
+} from "./shared/schedules";
+import {
+  createScheduleHandler,
+  deleteScheduleHandler,
+  listSchedulesHandler,
+  pauseScheduleHandler,
+  resumeScheduleHandler,
+  runScheduleOnceHandler,
+  updateScheduleHandler,
+} from "./server/schedules";
+import {
+  getEntry,
+  listEntries,
+  removeEntry,
+  setEntry,
+} from "./server/secrets";
+import {
+  secretsGet,
+  secretsList,
+  secretsRemove,
+  secretsSet,
+} from "./shared/secrets";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(listJobs, listJobsHandler);
@@ -41,6 +71,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(acknowledgeJob, acknowledgeJobHandler);
   server.handle(clearJobLog, clearJobLogHandler);
   server.handle(stopJob, stopJobHandler);
+  server.handle(listSchedules, listSchedulesHandler);
+  server.handle(createSchedule, createScheduleHandler);
+  server.handle(updateSchedule, updateScheduleHandler);
+  server.handle(runScheduleOnce, runScheduleOnceHandler);
+  server.handle(pauseSchedule, pauseScheduleHandler);
+  server.handle(resumeSchedule, resumeScheduleHandler);
+  server.handle(deleteSchedule, deleteScheduleHandler);
+  server.handle(secretsList, listEntries);
+  server.handle(secretsGet, getEntry);
+  server.handle(secretsSet, setEntry);
+  server.handle(secretsRemove, removeEntry);
 
   // The daemon is the scheduler: its plugin subprocess holds one cron timer
   // per armed job, so arming happens on load and the cleanup stops the timers.

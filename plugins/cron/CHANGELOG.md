@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- One list for shell jobs and native Paseo agent schedules, labelled Command
+  and Agent. Create either from the same New button; run-once, pause, resume,
+  edit and delete agent schedules from their detail pane.
+- Native schedules are managed through the `paseo schedule` CLI. Edits send only
+  changed fields so expiry, maximum runs and archive-on-finish survive.
+- The failing badge counts both kinds of schedule.
+- Absorbed `paseo-secrets`: the Secrets button opens the old entry manager as a
+  modal over the Cron screen, with no second sidebar row.
+- The create/edit form uses generic titles and field labels for both kinds.
+  Agent provider and model are chosen from discovered options, with a text
+  fallback for custom values or failed discovery.
+- Requires Paseo 0.15 or newer.
+
 ## 0.1.0
 
 Fork of `@gpambrozio/paseo-launchd-jobs` 0.6.0, rebuilt around the daemon as the

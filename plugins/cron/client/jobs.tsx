@@ -1,9 +1,16 @@
-import { type PluginOpenScreenInput, type PluginScreenProps, type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
+import {
+  type PluginOpenScreenInput,
+  type PluginScreenProps,
+  type PluginSurfaceProps,
+  usePaseo,
+  useRpc,
+} from "@getpaseo/plugin/client";
+import { SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { describeCron, describeInterval, parseCron } from "../shared/cron";
-import type { Job, JobSpec, RunRecord } from "../shared/jobs";
+import type { Job, JobSpec, RunRecord, ScheduleSpec } from "../shared/jobs";
 import {
   acknowledgeJob,
   clearJobLog,
@@ -16,9 +23,26 @@ import {
   stopJob,
   updateJob,
 } from "../shared/jobs";
+import type { AgentSchedule, ScheduleSpecInput } from "../shared/schedules";
+import { createSchedule, listSchedules, updateSchedule } from "../shared/schedules";
 import { refreshFailureAlert } from "./failure-alert";
 import { useLogFollow } from "./log-follow";
-import { JOBS_TITLE, type Pane, jobsScreenInput, paneFor, paneJobId, requestedJobId } from "./screen";
+import { providerOptions, type ProviderOption } from "./providers";
+import { ScheduleDetail, ScheduleRow } from "./schedules";
+import { SecretsModal } from "./secrets";
+import {
+  JOBS_TITLE,
+  type ItemKey,
+  type ItemKind,
+  type Pane,
+  jobKey,
+  jobsScreenInput,
+  keyId,
+  paneFor,
+  paneItem,
+  requestedItem,
+  scheduleKey,
+} from "./screen";
 
 /**
  * The screen: the plugin's jobs on the left, and on the right whichever of
@@ -44,25 +68,41 @@ import { JOBS_TITLE, type Pane, jobsScreenInput, paneFor, paneJobId, requestedJo
  * every `openScreen` mounts a new instance, so there is nothing to follow
  * afterwards, and presses inside the screen change the pane without touching
  * the URL. `lastJobsScreenInput` is how the sidebar row and the Command Center
- * reopen the screen on the job it was left on.
+ * reopen the screen on the item it was left on.
  */
-let cachedJobs: Job[] | null = null;
-let cachedPane: Pane = { kind: "empty" };
-let cachedDraft: { key: string; draft: Draft } | null = null;
+const cache: {
+  jobs: Job[];
+  schedules: AgentSchedule[];
+  jobsLoaded: boolean;
+  schedulesLoaded: boolean;
+  pane: Pane;
+  drafts: Map<string, Draft>;
+} = {
+  jobs: [],
+  schedules: [],
+  jobsLoaded: false,
+  schedulesLoaded: false,
+  pane: { kind: "empty" },
+  drafts: new Map(),
+};
 
 /** How often the list re-reads the daemon while the surface is on screen. */
 const REFRESH_MS = 15_000;
 /** And while a job is running, when the result is seconds away. */
 const RUNNING_REFRESH_MS = 2_000;
 
-/** Whether the list in hand has job `id`; null names no job, so it is trivially listed. */
-function isListed(id: string | null): boolean {
-  return id === null || (cachedJobs ?? []).some((job) => job.id === id);
+/** Whether the list in hand has `key`; null names nothing, so it is trivially listed. */
+function keyListed(key: ItemKey | null): boolean {
+  if (key === null) return true;
+  const id = keyId(key);
+  return key.startsWith("job:")
+    ? cache.jobs.some((job) => job.id === id)
+    : cache.schedules.some((schedule) => schedule.id === id);
 }
 
-/** Opens the screen on the job that was open when it was left. */
+/** Opens the screen on the item that was open when it was left. */
 export function lastJobsScreenInput(): PluginOpenScreenInput {
-  return jobsScreenInput(paneJobId(cachedPane));
+  return jobsScreenInput(paneItem(cache.pane));
 }
 
 /**
@@ -70,7 +110,7 @@ export function lastJobsScreenInput(): PluginOpenScreenInput {
  * Delivered as a host toast rather than a banner in the surface: it is an event
  * rather than a state, and the surface's own `error` banner is the state.
  */
-interface Notice {
+export interface Notice {
   tone: "info" | "danger";
   text: string;
 }
@@ -109,7 +149,11 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-type Tone = "muted" | "accent" | "danger";
+function reasonText(result: PromiseSettledResult<unknown>): string {
+  return result.status === "rejected" ? errorText(result.reason) : "";
+}
+
+export type Tone = "muted" | "accent" | "danger";
 
 /**
  * One word for the row. Precedence: a schedule the daemon could not arm, a
@@ -235,7 +279,7 @@ function useStyles({ theme, layout }: PluginSurfaceProps) {
   }, [theme, layout.compact, layout.platform]);
 }
 
-type Styles = ReturnType<typeof useStyles>;
+export type Styles = ReturnType<typeof useStyles>;
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -328,6 +372,7 @@ function JobRow({
         <Text style={styles.rowName} numberOfLines={1}>
           {job.name}
         </Text>
+        <Text style={styles.rowLine}>Command</Text>
         <Pill styles={styles} label={status.label} tone={status.tone} />
       </View>
       <Text style={styles.rowLine} numberOfLines={1}>
@@ -618,7 +663,9 @@ const UNIT_SECONDS: Record<IntervalUnit, number> = { seconds: 1, minutes: 60, ho
 
 interface Draft {
   name: string;
+  prompt: string;
   command: string;
+  provider: string;
   cwd: string;
   timezone: string;
   mode: "cron" | "interval";
@@ -627,10 +674,33 @@ interface Draft {
   unit: IntervalUnit;
 }
 
-function draftFrom(job: Job | null): Draft {
+type ListItem =
+  | { key: ItemKey; kind: "command"; name: string; job: Job }
+  | { key: ItemKey; kind: "agent"; name: string; schedule: AgentSchedule };
+
+type SavedItem =
+  | { kind: "command"; job: Job }
+  | { kind: "agent"; schedule: AgentSchedule };
+
+type FormSpec =
+  | { kind: "command"; spec: JobSpec }
+  | { kind: "agent"; spec: ScheduleSpecInput };
+
+function cadenceDraft(cadence: Job["schedule"] | AgentSchedule["cadence"]): Pick<Draft, "mode" | "expression" | "every" | "unit"> {
+  if (cadence.type === "cron") {
+    return { mode: "cron", expression: cadence.expression, every: "30", unit: "minutes" };
+  }
+  const { seconds } = cadence;
+  const unit: IntervalUnit = seconds % 3600 === 0 ? "hours" : seconds % 60 === 0 ? "minutes" : "seconds";
+  return { mode: "interval", expression: "0 9 * * 1-5", every: String(seconds / UNIT_SECONDS[unit]), unit };
+}
+
+function draftFrom(item: ListItem | null): Draft {
   const base: Draft = {
     name: "",
+    prompt: "",
     command: "",
+    provider: "",
     cwd: "",
     timezone: "",
     mode: "cron",
@@ -638,51 +708,70 @@ function draftFrom(job: Job | null): Draft {
     every: "30",
     unit: "minutes",
   };
-  if (job === null) return base;
-  const draft: Draft = {
-    ...base,
-    name: job.name,
-    command: job.command,
-    cwd: job.cwd ?? "",
-    timezone: job.timezone ?? "",
-  };
-  if (job.schedule.type === "cron") draft.expression = job.schedule.expression;
-  if (job.schedule.type === "interval") {
-    draft.mode = "interval";
-    const { seconds } = job.schedule;
-    const unit: IntervalUnit = seconds % 3600 === 0 ? "hours" : seconds % 60 === 0 ? "minutes" : "seconds";
-    draft.unit = unit;
-    draft.every = String(seconds / UNIT_SECONDS[unit]);
+  if (item === null) return base;
+  if (item.kind === "command") {
+    return {
+      ...base,
+      name: item.name,
+      command: item.job.command,
+      cwd: item.job.cwd ?? "",
+      timezone: item.job.timezone ?? "",
+      ...cadenceDraft(item.job.schedule),
+    };
   }
-  return draft;
+  return {
+    ...base,
+    name: item.name,
+    prompt: item.schedule.prompt,
+    provider: item.schedule.provider,
+    cwd: item.schedule.cwd,
+    timezone: item.schedule.cadence.type === "cron" ? item.schedule.cadence.timezone ?? "" : "",
+    ...cadenceDraft(item.schedule.cadence),
+  };
 }
 
-/** The spec the draft describes, or the first thing wrong with it. */
-function specFrom(draft: Draft): { ok: true; spec: JobSpec } | { ok: false; error: string } {
-  const name = draft.name.trim();
-  if (name === "") return { ok: false, error: "Give the job a name" };
-  const command = draft.command.trim();
-  if (command === "") return { ok: false, error: "Give the job a command" };
-  const cwd = draft.cwd.trim();
-  let schedule: JobSpec["schedule"];
+function scheduleFrom(draft: Draft): { ok: true; schedule: ScheduleSpec } | { ok: false; error: string } {
   if (draft.mode === "cron") {
     const parsed = parseCron(draft.expression);
     if (!parsed.ok) return { ok: false, error: parsed.error };
-    schedule = { type: "cron", expression: draft.expression.trim() };
-  } else {
-    const every = Number(draft.every);
-    if (!Number.isFinite(every) || every <= 0) return { ok: false, error: "The interval must be a positive number" };
-    const seconds = Math.round(every * UNIT_SECONDS[draft.unit]);
-    if (seconds < 1) return { ok: false, error: "The interval must be at least a second" };
-    schedule = { type: "interval", seconds };
+    return { ok: true, schedule: { type: "cron", expression: draft.expression.trim() } };
   }
-  const timezone = draft.timezone.trim();
-  return { ok: true, spec: { name, command, cwd: cwd === "" ? null : cwd, schedule, timezone: timezone === "" ? null : timezone } };
+  const every = Number(draft.every);
+  if (!Number.isFinite(every) || every <= 0) return { ok: false, error: "The interval must be a positive number" };
+  const seconds = Math.round(every * UNIT_SECONDS[draft.unit]);
+  if (seconds < 1) return { ok: false, error: "The interval must be at least a second" };
+  return { ok: true, schedule: { type: "interval", seconds } };
 }
 
-function JobForm({
+function specFrom(draft: Draft, kind: ItemKind): { ok: true; spec: FormSpec } | { ok: false; error: string } {
+  const name = draft.name.trim();
+  if (name === "") return { ok: false, error: "Give it a name" };
+  const cadence = scheduleFrom(draft);
+  if (!cadence.ok) return cadence;
+  const cwd = draft.cwd.trim();
+  const timezone = draft.timezone.trim();
+  if (kind === "agent") {
+    const prompt = draft.prompt.trim();
+    if (prompt === "") return { ok: false, error: "Give the agent a prompt" };
+    const provider = draft.provider.trim();
+    if (provider === "") return { ok: false, error: "Choose a provider" };
+    return {
+      ok: true,
+      spec: { kind, spec: { name, prompt, provider, cwd, schedule: cadence.schedule, timezone } },
+    };
+  }
+  const command = draft.command.trim();
+  if (command === "") return { ok: false, error: "Give the job a command" };
+  return {
+    ok: true,
+    spec: { kind, spec: { name, command, cwd: cwd === "" ? null : cwd, schedule: cadence.schedule, timezone: timezone === "" ? null : timezone } },
+  };
+}
+
+function ItemForm({
   styles,
-  job,
+  item,
+  newKind,
   compact,
   foreground,
   muted,
@@ -690,40 +779,65 @@ function JobForm({
   onSaved,
 }: {
   styles: Styles;
-  job: Job | null;
+  item: ListItem | null;
+  newKind: ItemKind;
   compact: boolean;
   foreground: string;
   muted: string;
   onCancel: () => void;
-  onSaved: (job: Job) => void;
+  onSaved: (saved: SavedItem) => void;
 }) {
-  const create = useRpc(createJob);
-  const update = useRpc(updateJob);
-  const draftKey = job === null ? "new" : `edit-${job.id}`;
-  const [draft, setDraft] = useState<Draft>(() =>
-    cachedDraft?.key === draftKey ? cachedDraft.draft : draftFrom(job),
-  );
+  const paseo = usePaseo();
+  const createJobRpc = useRpc(createJob);
+  const updateJobRpc = useRpc(updateJob);
+  const createScheduleRpc = useRpc(createSchedule);
+  const updateScheduleRpc = useRpc(updateSchedule);
+  const [kind, setKind] = useState<ItemKind>(item?.kind ?? newKind);
+  const draftKey = item === null ? `new-${kind}` : `edit-${item.key}`;
+  const [draft, setDraft] = useState<Draft>(() => cache.drafts.get(draftKey) ?? draftFrom(item));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [choices, setChoices] = useState<ProviderOption[]>([]);
+  const [providerError, setProviderError] = useState<string | null>(null);
 
   const patch = useCallback(
     (change: Partial<Draft>) =>
       setDraft((current) => {
         const next = { ...current, ...change };
-        cachedDraft = { key: draftKey, draft: next };
+        cache.drafts.set(draftKey, next);
         return next;
       }),
     [draftKey],
   );
 
-  // Leaving on purpose, by either button, is what forgets the draft; a
-  // navigation away is not.
   const cancel = useCallback(() => {
-    cachedDraft = null;
+    cache.drafts.delete(draftKey);
     onCancel();
-  }, [onCancel]);
+  }, [draftKey, onCancel]);
 
-  // What the daemon will be told, updated as the expression is typed.
+  useEffect(
+    function loadProviders() {
+      if (kind !== "agent") return;
+      let alive = true;
+      const current = draft.provider;
+      void (async function discover() {
+        try {
+          const options = await providerOptions(paseo, current);
+          if (alive) {
+            setChoices(options);
+            setProviderError(null);
+          }
+        } catch (caught) {
+          if (alive) setProviderError(errorText(caught));
+        }
+      })();
+      return function stop() {
+        alive = false;
+      };
+    },
+    [paseo, kind, draft.provider],
+  );
+
   const preview = useMemo(() => {
     if (draft.mode === "interval") {
       const every = Number(draft.every);
@@ -737,7 +851,7 @@ function JobForm({
 
   const save = useCallback(
     async function save() {
-      const result = specFrom(draft);
+      const result = specFrom(draft, kind);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -745,18 +859,27 @@ function JobForm({
       setSaving(true);
       setError(null);
       try {
-        const saved = job === null ? await create(result.spec) : await update({ id: job.id, spec: result.spec });
-        cachedDraft = null;
-        onSaved(saved);
+        if (result.spec.kind === "command") {
+          const id = item?.kind === "command" ? keyId(item.key) : null;
+          const job = id === null ? await createJobRpc(result.spec.spec) : await updateJobRpc({ id, spec: result.spec.spec });
+          cache.drafts.delete(draftKey);
+          onSaved({ kind: "command", job });
+        } else {
+          const id = item?.kind === "agent" ? keyId(item.key) : null;
+          const schedule = id === null ? await createScheduleRpc(result.spec.spec) : await updateScheduleRpc({ id, spec: result.spec.spec });
+          cache.drafts.delete(draftKey);
+          onSaved({ kind: "agent", schedule });
+        }
       } catch (caught) {
         setError(errorText(caught));
       } finally {
         setSaving(false);
       }
     },
-    [draft, job, create, update, onSaved],
+    [draft, draftKey, kind, item, createJobRpc, updateJobRpc, createScheduleRpc, updateScheduleRpc, onSaved],
   );
 
+  const title = item === null ? "New" : "Edit";
   return (
     <ScrollView style={styles.pane} contentContainerStyle={styles.paneContent} keyboardShouldPersistTaps="handled">
       <View style={styles.rowTop}>
@@ -765,46 +888,98 @@ function JobForm({
             <Icon name="ArrowLeft" size={18} color={foreground} />
           </Pressable>
         ) : null}
-        <Text style={[styles.heading, { flex: 1 }]}>{job === null ? "New job" : `Edit ${job.name}`}</Text>
+        <Text style={[styles.heading, { flex: 1 }]}>{title}</Text>
       </View>
+
+      {item === null ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Run</Text>
+          <View style={styles.actions}>
+            <Chip styles={styles} label="Shell command" on={kind === "command"} onPress={() => setKind("command")} />
+            <Chip styles={styles} label="Agent prompt" on={kind === "agent"} onPress={() => setKind("agent")} />
+          </View>
+        </View>
+      ) : null}
 
       <View>
         <Text style={styles.label}>Name</Text>
         <TextInput
-          accessibilityLabel="Job name"
+          accessibilityLabel="Name"
           style={styles.input}
           value={draft.name}
           onChangeText={(name) => patch({ name })}
-          placeholder="Nightly backup"
+          placeholder="Name"
           placeholderTextColor={muted}
           autoCapitalize="none"
           autoCorrect={false}
         />
       </View>
 
-      <View>
-        <Text style={styles.label}>Command — run by your login shell, so it can be anything you type at a prompt</Text>
-        <TextInput
-          accessibilityLabel="Command"
-          style={[styles.input, styles.inputMono]}
-          value={draft.command}
-          onChangeText={(command) => patch({ command })}
-          placeholder="python scripts/export.py --daily"
-          placeholderTextColor={muted}
-          multiline
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-      </View>
+      {kind === "agent" ? (
+        <View>
+          <Text style={styles.label}>Prompt</Text>
+          <TextInput
+            accessibilityLabel="Prompt"
+            style={[styles.input, styles.inputMono]}
+            value={draft.prompt}
+            onChangeText={(prompt) => patch({ prompt })}
+            placeholder="Prompt"
+            placeholderTextColor={muted}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </View>
+      ) : (
+        <View>
+          <Text style={styles.label}>Command</Text>
+          <TextInput
+            accessibilityLabel="Command"
+            style={[styles.input, styles.inputMono]}
+            value={draft.command}
+            onChangeText={(command) => patch({ command })}
+            placeholder="Command"
+            placeholderTextColor={muted}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </View>
+      )}
+
+      {kind === "agent" ? (
+        <View style={{ gap: 6 }}>
+          {choices.length === 0 ? (
+            <TextInput
+              accessibilityLabel="Provider"
+              style={styles.input}
+              value={draft.provider}
+              onChangeText={(provider) => patch({ provider })}
+              placeholder="Provider"
+              placeholderTextColor={muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          ) : (
+            <SettingsSelect
+              label="Provider"
+              value={draft.provider}
+              options={choices}
+              onValueChange={(provider) => patch({ provider })}
+            />
+          )}
+          {providerError !== null ? <Text style={[styles.textBody, styles.textDanger]}>{providerError}</Text> : null}
+        </View>
+      ) : null}
 
       <View>
-        <Text style={styles.label}>Working directory — optional, absolute or ~/…, defaults to your home</Text>
+        <Text style={styles.label}>Working directory</Text>
         <TextInput
           accessibilityLabel="Working directory"
           style={styles.input}
           value={draft.cwd}
           onChangeText={(cwd) => patch({ cwd })}
-          placeholder="~/repositories/project"
+          placeholder="Working directory"
           placeholderTextColor={muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -812,13 +987,13 @@ function JobForm({
       </View>
 
       <View>
-        <Text style={styles.label}>Time zone — optional IANA name, e.g. America/New_York; defaults to the daemon's</Text>
+        <Text style={styles.label}>Time zone</Text>
         <TextInput
           accessibilityLabel="Time zone"
           style={styles.input}
           value={draft.timezone}
           onChangeText={(timezone) => patch({ timezone })}
-          placeholder="daemon time zone"
+          placeholder="Time zone"
           placeholderTextColor={muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -863,7 +1038,7 @@ function JobForm({
       {error !== null ? <Text style={[styles.textBody, styles.textDanger]}>{error}</Text> : null}
 
       <View style={styles.actions}>
-        <Button styles={styles} label={saving ? "Saving…" : job === null ? "Create job" : "Save changes"} disabled={saving} onPress={() => void save()} />
+        <Button styles={styles} label={saving ? "Saving…" : item === null ? "Create" : "Save changes"} disabled={saving} onPress={() => void save()} />
         <Button styles={styles} kind="ghost" label="Cancel" disabled={saving} onPress={cancel} />
       </View>
     </ScrollView>
@@ -879,55 +1054,61 @@ export function CronJobs(props: PluginScreenProps) {
   const foreground = props.theme.colors.foreground;
   const muted = props.theme.colors.foregroundMuted;
   const list = useRpc(listJobs);
+  const listSchedulesRpc = useRpc(listSchedules);
   const acknowledge = useRpc(acknowledgeJob);
 
-  const [jobs, setJobs] = useState<Job[] | null>(cachedJobs);
+  const [jobs, setJobs] = useState<Job[]>(cache.jobs);
+  const [schedules, setSchedules] = useState<AgentSchedule[]>(cache.schedules);
+  const [jobsLoaded, setJobsLoaded] = useState(cache.jobsLoaded);
+  const [schedulesLoaded, setSchedulesLoaded] = useState(cache.schedulesLoaded);
   const [dataDir, setDataDir] = useState<string | null>(null);
   const [timezone, setTimezone] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(cachedJobs === null);
-  const requestedJob = requestedJobId(props.params);
+  const [busy, setBusy] = useState(!cache.jobsLoaded || !cache.schedulesLoaded);
+  const [secretsOpen, setSecretsOpen] = useState(false);
+  const requested = requestedItem(props.params);
   const [pane, setPaneState] = useState<Pane>(function initialPane() {
-    cachedPane = paneFor(requestedJob, cachedPane);
-    return cachedPane;
+    cache.pane = paneFor(requested, cache.pane);
+    return cache.pane;
   });
   const setPane = useCallback((next: Pane) => {
-    cachedPane = next;
+    cache.pane = next;
     setPaneState(next);
   }, []);
   const paneRef = useRef(pane);
   paneRef.current = pane;
 
-  /**
-   * A job the URL named that the list in hand does not have — one created
-   * since the list was last read, which the sidebar's popover can name. It
-   * gets one fresh read before the pane gives up on it.
-   */
-  const awaitingRef = useRef(isListed(requestedJob) ? null : requestedJob);
+  const awaitingRef = useRef(keyListed(requested) ? null : requested);
 
   const refresh = useCallback(
     async function refresh(quiet = false) {
       if (!quiet) setBusy(true);
-      try {
-        const next = await list({});
-        awaitingRef.current = null;
-        cachedJobs = next.jobs;
-        setJobs(next.jobs);
-        setDataDir(next.dataDir);
-        setTimezone(next.timezone);
-        setError(null);
-      } catch (caught) {
-        setError(errorText(caught));
-      } finally {
-        if (!quiet) setBusy(false);
+      const [jobResult, scheduleResult] = await Promise.allSettled([list({}), listSchedulesRpc({})]);
+      awaitingRef.current = null;
+      if (jobResult.status === "fulfilled") {
+        cache.jobs = jobResult.value.jobs;
+        cache.jobsLoaded = true;
+        setJobs(jobResult.value.jobs);
+        setJobsLoaded(true);
+        setDataDir(jobResult.value.dataDir);
+        setTimezone(jobResult.value.timezone);
       }
+      if (scheduleResult.status === "fulfilled") {
+        cache.schedules = scheduleResult.value.schedules;
+        cache.schedulesLoaded = true;
+        setSchedules(scheduleResult.value.schedules);
+        setSchedulesLoaded(true);
+      }
+      const problems = [reasonText(jobResult), reasonText(scheduleResult)].filter((text) => text !== "");
+      setError(problems.length === 0 ? null : problems.join(" · "));
+      if (!quiet) setBusy(false);
     },
-    [list],
+    [list, listSchedulesRpc],
   );
 
   // A run in progress is worth watching: it finishes and its history line
   // lands within seconds, so the list polls faster until nothing is running.
-  const anyRunning = (jobs ?? []).some((job) => job.running);
+  const anyRunning = jobs.some((job) => job.running);
   useEffect(() => {
     void refresh();
     // While a form is open the list still refreshes underneath, which is
@@ -938,9 +1119,16 @@ export function CronJobs(props: PluginScreenProps) {
 
   const replaceJob = useCallback((job: Job) => {
     setJobs((current) => {
-      const rest = (current ?? []).filter((entry) => entry.id !== job.id);
-      const next = [...rest, job].sort((a, b) => a.id.localeCompare(b.id));
-      cachedJobs = next;
+      const next = [...current.filter((entry) => entry.id !== job.id), job].sort((a, b) => a.id.localeCompare(b.id));
+      cache.jobs = next;
+      return next;
+    });
+  }, []);
+
+  const replaceSchedule = useCallback((schedule: AgentSchedule) => {
+    setSchedules((current) => {
+      const next = [...current.filter((entry) => entry.id !== schedule.id), schedule];
+      cache.schedules = next;
       return next;
     });
   }, []);
@@ -954,101 +1142,145 @@ export function CronJobs(props: PluginScreenProps) {
     [toast],
   );
 
-  const selectedId = paneJobId(pane);
-  const selected = selectedId === null ? null : (jobs ?? []).find((job) => job.id === selectedId) ?? null;
+  const items = useMemo<ListItem[]>(() => {
+    const commands: ListItem[] = jobs.map((job) => ({
+      key: jobKey(job.id),
+      kind: "command",
+      name: job.name,
+      job,
+    }));
+    const agents: ListItem[] = schedules.map((schedule) => ({
+      key: scheduleKey(schedule.id),
+      kind: "agent",
+      name: schedule.name,
+      schedule,
+    }));
+    return [...commands, ...agents].sort((a, b) => {
+      const left = a.kind === "command" ? a.job.nextRun : a.schedule.nextRunAt;
+      const right = b.kind === "command" ? b.job.nextRun : b.schedule.nextRunAt;
+      if (left === null) return right === null ? a.name.localeCompare(b.name) : 1;
+      if (right === null) return -1;
+      return left.localeCompare(right);
+    });
+  }, [jobs, schedules]);
 
-  // A job deleted elsewhere, a link to one that is gone, or a broken refresh,
-  // must not strand the pane.
+  const selectedKey = paneItem(pane);
+  const selectedItem = selectedKey === null ? null : items.find((item) => item.key === selectedKey) ?? null;
+
   useEffect(() => {
-    if (selectedId === null || jobs === null || selected !== null) return;
-    if (awaitingRef.current === selectedId) return;
+    if (selectedKey === null || !jobsLoaded || !schedulesLoaded || selectedItem !== null) return;
+    if (awaitingRef.current === selectedKey) return;
     setPane({ kind: "empty" });
-  }, [selectedId, selected, jobs]);
+  }, [selectedKey, selectedItem, jobsLoaded, schedulesLoaded]);
 
-  /**
-   * Opening a failing job is what acknowledges its failure: the sidebar stops
-   * counting it until the job fails again, because what the daemon remembers
-   * is the run, not the job. Keyed on the run rather than on the job, so a
-   * failure that lands while the detail is already open is acknowledged too —
-   * the user is looking straight at it.
-   */
-  const lastRunStartedAt = selected?.recentRuns[0]?.startedAt ?? null;
-  const lastRunExitCode = selected?.recentRuns[0]?.exitCode ?? null;
+  const lastRunStartedAt = selectedItem?.kind === "command" ? selectedItem.job.recentRuns[0]?.startedAt ?? null : null;
+  const lastRunExitCode = selectedItem?.kind === "command" ? selectedItem.job.recentRuns[0]?.exitCode ?? null : null;
   useEffect(() => {
-    if (pane.kind !== "view" || selectedId === null) return;
+    if (pane.kind !== "view" || selectedItem?.kind !== "command") return;
+    const id = keyId(selectedItem.key);
     if (lastRunStartedAt === null || lastRunExitCode === null || lastRunExitCode === 0) return;
     void (async function acknowledgeFailure() {
       try {
-        await acknowledge({ id: selectedId });
+        await acknowledge({ id });
         refreshFailureAlert();
       } catch (caught) {
-        // Nothing the user asked for failed; the count simply stands until the
-        // sidebar's own poll, or the next time the job is opened.
-        console.warn(`[paseo-cron] could not acknowledge ${selectedId}: ${errorText(caught)}`);
+        console.warn(`[paseo-cron] could not acknowledge ${id}: ${errorText(caught)}`);
       }
     })();
-  }, [acknowledge, pane.kind, selectedId, lastRunStartedAt, lastRunExitCode]);
+  }, [acknowledge, pane.kind, selectedItem, lastRunStartedAt, lastRunExitCode]);
 
   const showList = !compact || pane.kind === "empty";
   const showPane = !compact || pane.kind !== "empty";
 
+  const onSaved = useCallback(
+    (saved: SavedItem) => {
+      if (saved.kind === "command") {
+        replaceJob(saved.job);
+        setPane({ kind: "view", id: jobKey(saved.job.id) });
+      } else {
+        replaceSchedule(saved.schedule);
+        setPane({ kind: "view", id: scheduleKey(saved.schedule.id) });
+      }
+      const name = saved.kind === "command" ? saved.job.name : saved.schedule.name;
+      showNotice({ tone: "info", text: `Saved "${name}".` });
+    },
+    [replaceJob, replaceSchedule, showNotice],
+  );
+
   let paneView: React.ReactNode = null;
   if (pane.kind === "new") {
     paneView = (
-      <JobForm
+      <ItemForm
         key="new"
         styles={styles}
-        job={null}
+        item={null}
+        newKind="command"
         compact={compact}
         foreground={foreground}
         muted={muted}
         onCancel={() => setPane({ kind: "empty" })}
-        onSaved={(job) => {
-          replaceJob(job);
-          setPane({ kind: "view", id: job.id });
-          showNotice({ tone: "info", text: `Created "${job.name}".` });
-        }}
+        onSaved={onSaved}
       />
     );
-  } else if (pane.kind === "edit" && selected !== null) {
+  } else if (pane.kind === "edit" && selectedItem !== null) {
     paneView = (
-      <JobForm
-        key={`edit-${selected.id}`}
+      <ItemForm
+        key={`edit-${selectedItem.key}`}
         styles={styles}
-        job={selected}
+        item={selectedItem}
+        newKind="command"
         compact={compact}
         foreground={foreground}
         muted={muted}
-        onCancel={() => setPane({ kind: "view", id: selected.id })}
-        onSaved={(job) => {
-          replaceJob(job);
-          setPane({ kind: "view", id: job.id });
-          showNotice({ tone: "info", text: `Saved "${job.name}".` });
-        }}
+        onCancel={() => setPane({ kind: "view", id: selectedItem.key })}
+        onSaved={onSaved}
       />
     );
-  } else if (pane.kind === "view" && selected !== null) {
+  } else if (pane.kind === "view" && selectedItem?.kind === "command") {
     paneView = (
       <JobDetail
-        key={selected.id}
+        key={selectedItem.key}
         styles={styles}
-        job={selected}
+        job={selectedItem.job}
         compact={compact}
         timezone={timezone}
         foreground={foreground}
         onBack={() => setPane({ kind: "empty" })}
-        onEdit={() => setPane({ kind: "edit", id: selected.id })}
+        onEdit={() => setPane({ kind: "edit", id: selectedItem.key })}
         onChanged={replaceJob}
         onDeleted={() => {
           setJobs((current) => {
-            const next = (current ?? []).filter((entry) => entry.id !== selected.id);
-            cachedJobs = next;
+            const next = current.filter((entry) => entry.id !== selectedItem.job.id);
+            cache.jobs = next;
             return next;
           });
           setPane({ kind: "empty" });
-          // Its failure went with it; the sidebar should not keep counting it.
           refreshFailureAlert();
-          showNotice({ tone: "info", text: `Deleted "${selected.name}".` });
+          showNotice({ tone: "info", text: `Deleted "${selectedItem.name}".` });
+        }}
+        onNotice={showNotice}
+      />
+    );
+  } else if (pane.kind === "view" && selectedItem?.kind === "agent") {
+    paneView = (
+      <ScheduleDetail
+        key={selectedItem.key}
+        styles={styles}
+        schedule={selectedItem.schedule}
+        compact={compact}
+        foreground={foreground}
+        onBack={() => setPane({ kind: "empty" })}
+        onEdit={() => setPane({ kind: "edit", id: selectedItem.key })}
+        onChanged={replaceSchedule}
+        onDeleted={() => {
+          setSchedules((current) => {
+            const next = current.filter((entry) => entry.id !== selectedItem.schedule.id);
+            cache.schedules = next;
+            return next;
+          });
+          setPane({ kind: "empty" });
+          refreshFailureAlert();
+          showNotice({ tone: "info", text: `Deleted "${selectedItem.name}".` });
         }}
         onNotice={showNotice}
       />
@@ -1056,7 +1288,7 @@ export function CronJobs(props: PluginScreenProps) {
   } else if (!compact) {
     paneView = (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>Select a job, or create one.</Text>
+        <Text style={styles.emptyText}>Select a schedule, or create one.</Text>
       </View>
     );
   }
@@ -1075,7 +1307,8 @@ export function CronJobs(props: PluginScreenProps) {
         >
           {busy ? <ActivityIndicator size="small" color={muted} /> : <Icon name="RefreshCw" size={15} color={foreground} />}
         </Pressable>
-        <Button styles={styles} label="New job" onPress={() => setPane({ kind: "new" })} />
+        <Button styles={styles} kind="ghost" label="Secrets" onPress={() => setSecretsOpen(true)} />
+        <Button styles={styles} label="New" onPress={() => setPane({ kind: "new" })} />
       </View>
 
       {error !== null ? (
@@ -1087,29 +1320,40 @@ export function CronJobs(props: PluginScreenProps) {
       <View style={styles.body}>
         {showList ? (
           <ScrollView style={styles.list}>
-            {jobs === null ? null : jobs.length === 0 ? (
+            {!jobsLoaded || !schedulesLoaded ? null : items.length === 0 ? (
               <View style={styles.empty}>
                 <Text style={styles.emptyText}>
-                  No jobs yet. A job is a shell command and a schedule; the daemon runs it and keeps its last twenty
-                  runs. Jobs fire only while the Paseo daemon is running
-                  {dataDir === null ? "" : `. Everything lives in ${dataDir}.`}
+                  No schedules yet. A schedule runs a shell command or an agent prompt on a repeating cadence.
+                  {dataDir === null ? "" : ` Shell jobs and their runs live in ${dataDir}.`}
                 </Text>
               </View>
             ) : (
-              jobs.map((job) => (
-                <JobRow
-                  key={job.id}
-                  styles={styles}
-                  job={job}
-                  selected={job.id === selectedId}
-                  onPress={() => setPane({ kind: "view", id: job.id })}
-                />
-              ))
+              items.map((item) =>
+                item.kind === "command" ? (
+                  <JobRow
+                    key={item.key}
+                    styles={styles}
+                    job={item.job}
+                    selected={item.key === selectedKey}
+                    onPress={() => setPane({ kind: "view", id: item.key })}
+                  />
+                ) : (
+                  <ScheduleRow
+                    key={item.key}
+                    styles={styles}
+                    schedule={item.schedule}
+                    selected={item.key === selectedKey}
+                    onPress={() => setPane({ kind: "view", id: item.key })}
+                  />
+                ),
+              )
             )}
           </ScrollView>
         ) : null}
         {showPane ? paneView : null}
       </View>
+
+      <SecretsModal theme={props.theme} layout={props.layout} open={secretsOpen} onClose={() => setSecretsOpen(false)} />
     </View>
   );
 }
