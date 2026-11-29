@@ -6,6 +6,7 @@ One sidebar row that combines workspace history with a new-workspace button.
 - Archived entries are the default, with an `ARCHIVED` badge and when they were archived.
 - Recent entries show when they were last used.
 - Click the **+** on the row to pick a project and start a new workspace.
+- Choose **+ New project or folder…** in that list to clone a repo or add a directory that is not a project yet.
 - If more than one host is connected, a **Host** filter switches history and the project list between hosts or **All hosts**.
 - Clicking an archived entry opens the archived workspace, where Paseo's own **Restore** action is available.
 

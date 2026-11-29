@@ -1,5 +1,9 @@
 import { Linking, Platform } from "react-native";
 
+export function openNewProject(): void {
+  openAppPath("/open-project");
+}
+
 export function openArchivedWorkspace(hostId: string, workspaceId: string): void {
   openAppPath(
     `/h/${encodeURIComponent(hostId)}/workspace/${encodeURIComponent(workspaceId)}`,

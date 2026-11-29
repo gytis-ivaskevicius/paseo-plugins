@@ -18,7 +18,7 @@ import {
   View,
 } from "react-native";
 
-import { openAgent, openArchivedWorkspace } from "./navigation";
+import { openAgent, openArchivedWorkspace, openNewProject } from "./navigation";
 
 const PAGE_SIZE = 100;
 
@@ -308,25 +308,37 @@ function PopoverContent({
       </Pressable>
 
       {showProjects ? (
-        projects.length === 0 ? (
-          <Text style={[styles.noProjects, { color: colors.foregroundMuted }]}>
-            No projects on the selected host.
-          </Text>
-        ) : (
-          <ScrollView style={styles.projectList} nestedScrollEnabled>
-            {projects.map((project) => (
-              <ProjectRow
-                key={project.key}
-                projectRef={project}
-                colors={colors}
-                onPress={() => {
-                  close();
-                  paseo.projects.ref(project).open();
-                }}
-              />
-            ))}
-          </ScrollView>
-        )
+        <View style={[styles.projectList, { borderColor: colors.border }]}>
+          {projects.length > 0 ? (
+            <ScrollView style={styles.projectScroll} nestedScrollEnabled>
+              {projects.map((project) => (
+                <ProjectRow
+                  key={project.key}
+                  projectRef={project}
+                  colors={colors}
+                  onPress={() => {
+                    close();
+                    paseo.projects.ref(project).open();
+                  }}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+          <Pressable
+            onPress={() => {
+              close();
+              openNewProject();
+            }}
+            style={({ pressed }) => [
+              styles.newProjectRow,
+              { borderTopColor: colors.border, opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
+            <Text style={[styles.newProjectText, { color: colors.accent }]}>
+              + New project or folder…
+            </Text>
+          </Pressable>
+        </View>
       ) : null}
 
       {hosts.length > 1 ? (
@@ -646,13 +658,12 @@ const styles = StyleSheet.create({
   newButtonPlus: { fontSize: 17, fontWeight: "600", marginTop: -1 },
   newButtonLabel: { fontSize: 13, fontWeight: "600", flex: 1 },
   chevron: { fontSize: 10, opacity: 0.85 },
-  noProjects: { fontSize: 11, paddingHorizontal: 4, paddingBottom: 2 },
   projectList: {
-    maxHeight: 180,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
-    borderColor: "transparent",
+    overflow: "hidden",
   },
+  projectScroll: { maxHeight: 170 },
   projectRow: {
     paddingHorizontal: 8,
     paddingVertical: 7,
@@ -661,6 +672,12 @@ const styles = StyleSheet.create({
   },
   projectName: { fontSize: 12, fontWeight: "600" },
   projectPath: { fontSize: 10 },
+  newProjectRow: {
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  newProjectText: { fontSize: 11, fontWeight: "600" },
   hostRow: { gap: 4 },
   hostCaption: { fontSize: 10, fontWeight: "600", paddingHorizontal: 2 },
   hostChips: { gap: 4, paddingRight: 2 },
