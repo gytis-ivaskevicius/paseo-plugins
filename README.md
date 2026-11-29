@@ -8,6 +8,7 @@ One repository, one CI run, one place to scaffold from.
 | [`plugins/cron`](plugins/cron) | A **Cron jobs** screen for shell jobs and native agent schedules, with a `pass` secret manager behind a button | `croner` |
 | [`plugins/github`](plugins/github) | A **GitHub** worklist of authored pull requests and incoming items | none |
 | [`plugins/history`](plugins/history) | A **History & new workspace** row that replaces Paseo's separate history and new-workspace rows | none |
+| [`plugins/parent-notify`](plugins/parent-notify) | Sends a CLI-created subagent's reply back to the parent agent that launched it | none |
 | [`plugins/recent-agents`](plugins/recent-agents) | A flat **Recent agents** sidebar view, sorted by activity, with pinning | none |
 
 ## Install
@@ -18,6 +19,7 @@ Each plugin installs from its own folder. The path after the colon is required:
 paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/cron
 paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/github
 paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/history
+paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/parent-notify
 paseo plugin add git:gytis-ivaskevicius/paseo-plugins:plugins/recent-agents
 ```
 

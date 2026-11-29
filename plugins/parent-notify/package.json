@@ -1,0 +1,43 @@
+{
+  "name": "paseo-parent-notify",
+  "version": "0.1.0",
+  "description": "Paseo plugin: send a subagent's reply back to the parent agent that launched it",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gytis-ivaskevicius/paseo-plugins.git",
+    "directory": "plugins/parent-notify"
+  },
+  "homepage": "https://github.com/gytis-ivaskevicius/paseo-plugins/tree/main/plugins/parent-notify#readme",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "subagents",
+    "orchestration"
+  ],
+  "type": "module",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.server.ts",
+    "server/",
+    "README.md",
+    "!**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "0.16.2",
+    "@getpaseo/plugin": "0.16.2",
+    "@getpaseo/protocol": "0.16.2",
+    "@types/node": "^26.5.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.0"
+  }
+}

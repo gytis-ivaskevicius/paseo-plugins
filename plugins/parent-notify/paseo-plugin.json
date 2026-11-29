@@ -1,0 +1,8 @@
+{
+  "id": "paseo-parent-notify",
+  "description": "Send a subagent's reply back to the parent agent that launched it",
+  "requirements": {
+    "paseo": ">=0.16.2"
+  },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+}
