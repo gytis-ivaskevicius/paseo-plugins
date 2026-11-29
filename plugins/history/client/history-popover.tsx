@@ -18,7 +18,7 @@ import {
   View,
 } from "react-native";
 
-import { openAgent, openArchivedWorkspace, openNewProject } from "./navigation";
+import { openAgent, openArchivedWorkspace } from "./navigation";
 
 const PAGE_SIZE = 100;
 
@@ -288,59 +288,6 @@ function PopoverContent({
 
   return (
     <View style={styles.root}>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setShowProjects((shown) => !shown)}
-        style={({ pressed }) => [
-          styles.newButton,
-          { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
-        ]}
-      >
-        <Text style={[styles.newButtonPlus, { color: colors.accentForeground }]}>+</Text>
-        <Text style={[styles.newButtonLabel, { color: colors.accentForeground }]}>
-          New workspace
-        </Text>
-        {projects.length > 0 ? (
-          <Text style={[styles.chevron, { color: colors.accentForeground }]}>
-            {showProjects ? "▴" : "▾"}
-          </Text>
-        ) : null}
-      </Pressable>
-
-      {showProjects ? (
-        <View style={[styles.projectList, { borderColor: colors.border }]}>
-          {projects.length > 0 ? (
-            <ScrollView style={styles.projectScroll} nestedScrollEnabled>
-              {projects.map((project) => (
-                <ProjectRow
-                  key={project.key}
-                  projectRef={project}
-                  colors={colors}
-                  onPress={() => {
-                    close();
-                    paseo.projects.ref(project).open();
-                  }}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
-          <Pressable
-            onPress={() => {
-              close();
-              openNewProject();
-            }}
-            style={({ pressed }) => [
-              styles.newProjectRow,
-              { borderTopColor: colors.border, opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Text style={[styles.newProjectText, { color: colors.accent }]}>
-              + New project or folder…
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
-
       {hosts.length > 1 ? (
         <View style={styles.hostRow}>
           <Text style={[styles.hostCaption, { color: colors.foregroundMuted }]}>Host</Text>
@@ -417,8 +364,9 @@ function PopoverContent({
         )}
       </View>
 
-      <View style={styles.tabs}>
-        {TABS.map((item) => {
+      <View style={styles.tabsRow}>
+        <View style={styles.tabs}>
+          {TABS.map((item) => {
           const selected = tab === item.id;
           return (
             <Pressable
@@ -446,15 +394,58 @@ function PopoverContent({
                   {hasMore ? "+" : ""}
                 </Text>
               ) : null}
-              {item.id === "recent" && recentCount > 0 ? (
-                <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
-                  {recentCount}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
+                {item.id === "recent" && recentCount > 0 ? (
+                  <Text style={[styles.tabCount, { color: colors.foregroundMuted }]}>
+                    {recentCount}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowProjects((shown) => !shown)}
+          style={({ pressed }) => [
+            styles.newChip,
+            {
+              backgroundColor: showProjects ? colors.surface2 : "transparent",
+              borderColor: colors.border,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.newChipText, { color: colors.accent }]}>+ New</Text>
+          <Text style={[styles.chevron, { color: colors.foregroundMuted }]}>
+            {showProjects ? "▴" : "▾"}
+          </Text>
+        </Pressable>
       </View>
+
+      {showProjects ? (
+        <View style={[styles.projectList, { borderColor: colors.border }]}>
+          {projects.length > 0 ? (
+            <ScrollView style={styles.projectScroll} nestedScrollEnabled>
+              {projects.map((project) => (
+                <ProjectRow
+                  key={project.key}
+                  projectRef={project}
+                  colors={colors}
+                  onPress={() => {
+                    close();
+                    paseo.projects.ref(project).open();
+                  }}
+                />
+              ))}
+            </ScrollView>
+          ) : (
+            <Text style={[styles.noProjects, { color: colors.foregroundMuted }]}>
+              No projects on the selected host. Add one from Paseo's new-workspace screen.
+            </Text>
+          )}
+        </View>
+      ) : null}
+
 
       {error ? (
         <View style={[styles.errorBox, { borderColor: colors.statusDanger }]}>
@@ -646,38 +637,23 @@ function HistoryRow({
 }
 
 const styles = StyleSheet.create({
-  root: { width: 340, maxWidth: "100%", gap: 8 },
-  newButton: {
-    minHeight: 36,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  newButtonPlus: { fontSize: 17, fontWeight: "600", marginTop: -1 },
-  newButtonLabel: { fontSize: 13, fontWeight: "600", flex: 1 },
-  chevron: { fontSize: 10, opacity: 0.85 },
+  root: { width: 320, maxWidth: "100%", gap: 7 },
+  chevron: { fontSize: 9, opacity: 0.8 },
   projectList: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     overflow: "hidden",
   },
+  noProjects: { fontSize: 10, lineHeight: 14, paddingHorizontal: 8, paddingVertical: 7 },
   projectScroll: { maxHeight: 170 },
   projectRow: {
     paddingHorizontal: 8,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 1,
   },
   projectName: { fontSize: 12, fontWeight: "600" },
   projectPath: { fontSize: 10 },
-  newProjectRow: {
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  newProjectText: { fontSize: 11, fontWeight: "600" },
   hostRow: { gap: 4 },
   hostCaption: { fontSize: 10, fontWeight: "600", paddingHorizontal: 2 },
   hostChips: { gap: 4, paddingRight: 2 },
@@ -706,7 +682,18 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 12, paddingVertical: 0 },
   iconButton: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
   iconText: { fontSize: 16, lineHeight: 18 },
+  tabsRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
   tabs: { flexDirection: "row", gap: 4 },
+  newChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  newChipText: { fontSize: 10, fontWeight: "600" },
   tab: {
     flexDirection: "row",
     alignItems: "center",
