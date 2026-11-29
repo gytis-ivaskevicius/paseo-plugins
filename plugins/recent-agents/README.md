@@ -8,6 +8,7 @@ A replacement sidebar view with one flat list instead of status groups.
 - Pinned agents sit in their own **Pinned** section above everything else.
 - Everything else is ordered by last interaction: newest prompt, status change, or workspace creation.
 - The meta line shows the project folder and, when it is not `main` or `master`, the branch.
+- If a workspace has no title, the row shows the title of its first chat. If that is missing too, it falls back to the workspace name (often the branch).
 - The host name only appears when more than one host is connected.
 - Each row has a three-dot menu with **Copy path**, **Copy branch name**, **Rename**, **Pin to top**, and **Archive**. Long-press or right-click opens the same menu; right-click anchors it at the cursor. Pinning and renaming use Paseo's normal workspace fields, so they stay in sync with the built-in sidebar.
 

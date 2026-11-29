@@ -93,12 +93,14 @@ function MenuItem({
 
 export function WorkspaceMenu({
   workspace,
+  resolvedTitle,
   theme,
   open,
   anchor,
   onOpenChange,
 }: {
   workspace: PluginWorkspaceSnapshot;
+  resolvedTitle: string;
   theme: Theme;
   open: boolean;
   anchor: { x: number; y: number } | null;
@@ -131,7 +133,7 @@ export function WorkspaceMenu({
   };
 
   const startRename = () => {
-    setDraft(workspace.title ?? "");
+    setDraft(resolvedTitle);
     onOpenChange(false);
     setRenameOpen(true);
   };

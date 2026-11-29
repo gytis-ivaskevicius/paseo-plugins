@@ -1,5 +1,5 @@
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
-import { useWorkspace } from "@getpaseo/plugin/client";
+import { useAgent, useAgents, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -164,6 +164,13 @@ export function RecentAgentRow({
   onOpen: (ref: WorkspaceRef) => void;
 }) {
   const workspace = useWorkspace(workspaceRef);
+  const workspaceId = workspace?.id;
+  const chatRefs = useAgents({
+    where: (agent) =>
+      agent.workspaceId === workspaceId && !agent.background && agent.title !== null,
+    orderBy: ["createdAt", "asc"],
+  });
+  const latestChat = useAgent(chatRefs[0] ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
 
@@ -176,7 +183,7 @@ export function RecentAgentRow({
   };
 
   const pinned = workspace.pinnedAt !== null;
-  const title = workspace.title ?? workspace.name;
+  const title = workspace.title ?? latestChat?.title ?? workspace.name;
   const projectName = shortProjectName(workspace.projectDisplayName);
   const branch = workspace.branch === "main" || workspace.branch === "master" ? null : workspace.branch;
   const status = statusLabel(theme, workspace.indicator);
@@ -282,6 +289,7 @@ export function RecentAgentRow({
       </Pressable>
       <WorkspaceMenu
         workspace={workspace}
+        resolvedTitle={title}
         theme={theme}
         open={menuOpen}
         anchor={menuAnchor}
