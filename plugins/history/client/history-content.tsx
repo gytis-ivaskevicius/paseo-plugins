@@ -1,12 +1,10 @@
 import type { PaseoAgentListResult } from "@getpaseo/client";
-import type { PluginHostSummary, PluginPopoverProps, ProjectRef } from "@getpaseo/plugin/client";
-import {
-  getPaseoClient,
-  useHosts,
-  usePaseo,
-  useProject,
-  useProjects,
+import type {
+  PluginHostSummary,
+  PluginScreenProps,
+  ProjectRef,
 } from "@getpaseo/plugin/client";
+import { getPaseoClient, usePaseo } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,6 +22,13 @@ const PAGE_SIZE = 100;
 
 type HistoryEntry = PaseoAgentListResult["entries"][number];
 type HistoryItem = { hostId: string; entry: HistoryEntry };
+type ProjectItem = {
+  key: string;
+  hostId: string;
+  id: string;
+  displayName: string;
+  rootPath: string;
+};
 type HostPage = { nextCursor: string | null; hasMore: boolean };
 type HistoryTab = "archived" | "recent" | "all";
 
@@ -77,35 +82,76 @@ function matchesSearch(entry: HistoryEntry, query: string): boolean {
     .includes(query.toLowerCase());
 }
 
-function openEntry(item: HistoryItem, close: () => void): void {
-  close();
-  if (item.entry.agent.archivedAt && item.entry.agent.workspaceId) {
-    openArchivedWorkspace(item.hostId, item.entry.agent.workspaceId);
-    return;
-  }
-  openAgent(item.hostId, item.entry.agent.id);
+function toProjectRef(project: ProjectItem): ProjectRef {
+  return {
+    kind: "project",
+    key: JSON.stringify([project.hostId, project.id]),
+    hostId: project.hostId,
+    id: project.id,
+  };
 }
 
-type PopoverMode = "history" | "new";
-
-export function HistoryPopover(props: PluginPopoverProps) {
-  return <PopoverContent {...props} initialMode="history" />;
+function useProjectList(hostIds: readonly string[]): readonly ProjectItem[] {
+  const hostKey = hostIds.join(",");
+  const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      (hostKey ? hostKey.split(",") : []).map(async (hostId) => {
+        try {
+          const { projects: listed } = await getPaseoClient(hostId).projects.list();
+          return listed.map((project) => ({
+            key: `${hostId}:${project.projectId}`,
+            hostId,
+            id: project.projectId,
+            displayName: project.projectCustomName ?? project.projectDisplayName,
+            rootPath: project.projectRootPath,
+          }));
+        } catch {
+          return [];
+        }
+      }),
+    ).then((lists) => {
+      if (cancelled) return;
+      setProjects(
+        lists
+          .flat()
+          .sort((left, right) => left.displayName.localeCompare(right.displayName)),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hostKey]);
+  return projects;
 }
 
-export function NewWorkspacePopover(props: PluginPopoverProps) {
-  return <PopoverContent {...props} initialMode="new" />;
-}
+export type HistoryMode = "history" | "new";
 
-function PopoverContent({
+type ContentProps = Pick<
+  PluginScreenProps,
+  "theme" | "layout" | "navigation"
+> & {
+  hosts: readonly PluginHostSummary[];
+  initialMode: HistoryMode;
+  onModeChange: (mode: HistoryMode) => void;
+};
+
+export function HistoryContent({
   theme,
-  host,
-  close,
+  layout,
+  navigation,
+  hosts,
   initialMode,
-}: PluginPopoverProps & { initialMode: PopoverMode }) {
+  onModeChange,
+}: ContentProps) {
+  const styles = useMemo(
+    () => createStyles(layout.compact ? 1.1 : 1.2),
+    [layout.compact],
+  );
   const colors = theme.colors;
   const paseo = usePaseo();
-  const hosts = useHosts();
-  const [hostFilter, setHostFilter] = useState<string | "all">(host.id);
+  const [hostFilter, setHostFilter] = useState<string | "all">("all");
   const targetHosts =
     hostFilter === "all"
       ? hosts.filter((candidate) => candidate.status === "online")
@@ -113,11 +159,8 @@ function PopoverContent({
   const targetKey = targetHosts
     .map((candidate) => `${candidate.serverId}:${candidate.status}`)
     .join(",");
-  const projects = useProjects({
-    hosts: targetHosts.map((candidate) => candidate.serverId),
-    orderBy: "displayName",
-  });
-  const [showProjects, setShowProjects] = useState(initialMode === "new");
+  const projects = useProjectList(targetHosts.map((candidate) => candidate.serverId));
+  const showProjects = initialMode === "new";
   const [tab, setTab] = useState<HistoryTab>("archived");
   const [search, setSearch] = useState("");
   const [entries, setEntries] = useState<readonly HistoryItem[]>([]);
@@ -286,8 +329,42 @@ function PopoverContent({
   const hostLabel = (serverId: string) =>
     hosts.find((candidate) => candidate.serverId === serverId)?.label ?? serverId;
 
+  const changeMode = (mode: HistoryMode) => {
+    onModeChange(mode);
+  };
+
+  const openEntry = (item: HistoryItem) => {
+    const { archivedAt, workspaceId, id } = item.entry.agent;
+    if (navigation) {
+      if (archivedAt && workspaceId) {
+        navigation.openWorkspace({ workspaceId, serverId: item.hostId });
+      } else {
+        navigation.openAgent({ agentId: id, serverId: item.hostId });
+      }
+      return;
+    }
+    if (archivedAt && workspaceId) {
+      openArchivedWorkspace(item.hostId, workspaceId);
+      return;
+    }
+    openAgent(item.hostId, id);
+  };
+
+  const openProject = (project: ProjectItem) => {
+    paseo.projects.ref(toProjectRef(project)).open();
+  };
+
   return (
-    <View style={styles.root}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: colors.surface0,
+          paddingHorizontal: layout.compact ? 16 : 24,
+          paddingVertical: layout.compact ? 12 : 20,
+        },
+      ]}
+    >
       {hosts.length > 1 ? (
         <View style={styles.hostRow}>
           <Text style={[styles.hostCaption, { color: colors.foregroundMuted }]}>Host</Text>
@@ -302,6 +379,7 @@ function PopoverContent({
                 host={candidate}
                 selected={hostFilter === candidate.serverId}
                 colors={colors}
+                styles={styles}
                 onPress={() => setHostFilter(candidate.serverId)}
               />
             ))}
@@ -339,7 +417,7 @@ function PopoverContent({
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setShowProjects(false)}
+              onPress={() => changeMode("history")}
               style={({ pressed }) => [styles.modeLink, { opacity: pressed ? 0.6 : 1 }]}
             >
               <Text style={[styles.modeLinkText, { color: colors.foregroundMuted }]}>
@@ -347,11 +425,16 @@ function PopoverContent({
               </Text>
             </Pressable>
           </View>
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.list}
+            keyboardShouldPersistTaps="handled"
+          >
             {projects.length === 0 ? (
               <View style={styles.empty}>
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                  No projects on this host
+                  {hostFilter === "all"
+                    ? "No projects on connected hosts"
+                    : "No projects on this host"}
                 </Text>
                 <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>
                   Add one from Paseo's new-workspace screen.
@@ -361,12 +444,11 @@ function PopoverContent({
               projects.map((project) => (
                 <ProjectRow
                   key={project.key}
-                  projectRef={project}
+                  project={project}
+                  hostLabel={hostFilter === "all" ? hostLabel(project.hostId) : null}
                   colors={colors}
-                  onPress={() => {
-                    close();
-                    paseo.projects.ref(project).open();
-                  }}
+                  styles={styles}
+                  onPress={() => openProject(project)}
                 />
               ))
             )}
@@ -446,7 +528,7 @@ function PopoverContent({
             </View>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setShowProjects(true)}
+              onPress={() => changeMode("new")}
               style={({ pressed }) => [
                 styles.newChip,
                 {
@@ -474,7 +556,10 @@ function PopoverContent({
             </View>
           ) : null}
 
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.list}
+            keyboardShouldPersistTaps="handled"
+          >
             {loading && entries.length === 0 ? (
               <View style={styles.empty}>
                 <ActivityIndicator color={colors.accent} />
@@ -498,7 +583,8 @@ function PopoverContent({
                 entry={item.entry}
                 hostLabel={hostFilter === "all" ? hostLabel(item.hostId) : null}
                 colors={colors}
-                onPress={() => openEntry(item, close)}
+                styles={styles}
+                onPress={() => openEntry(item)}
               />
             ))}
 
@@ -527,11 +613,13 @@ function HostChip({
   host,
   selected,
   colors,
+  styles,
   onPress,
 }: {
   host: PluginHostSummary;
   selected: boolean;
-  colors: PluginPopoverProps["theme"]["colors"];
+  colors: PluginScreenProps["theme"]["colors"];
+  styles: Styles;
   onPress: () => void;
 }) {
   const offline = host.status !== "online";
@@ -564,16 +652,18 @@ function HostChip({
 }
 
 function ProjectRow({
-  projectRef,
+  project,
+  hostLabel,
   colors,
+  styles,
   onPress,
 }: {
-  projectRef: ProjectRef;
-  colors: PluginPopoverProps["theme"]["colors"];
+  project: ProjectItem;
+  hostLabel: string | null;
+  colors: PluginScreenProps["theme"]["colors"];
+  styles: Styles;
   onPress: () => void;
 }) {
-  const project = useProject(projectRef);
-  if (!project) return null;
   return (
     <Pressable
       onPress={onPress}
@@ -586,7 +676,7 @@ function ProjectRow({
         {project.displayName}
       </Text>
       <Text numberOfLines={1} style={[styles.projectPath, { color: colors.foregroundMuted }]}>
-        {project.rootPath}
+        {hostLabel ? `${hostLabel} · ${project.rootPath}` : project.rootPath}
       </Text>
     </Pressable>
   );
@@ -596,11 +686,13 @@ function HistoryRow({
   entry,
   hostLabel,
   colors,
+  styles,
   onPress,
 }: {
   entry: HistoryEntry;
   hostLabel: string | null;
-  colors: PluginPopoverProps["theme"]["colors"];
+  colors: PluginScreenProps["theme"]["colors"];
+  styles: Styles;
   onPress: () => void;
 }) {
   const { agent, project } = entry;
@@ -658,28 +750,36 @@ function HistoryRow({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { width: 320, maxWidth: "100%", gap: 7 },
-  chevron: { fontSize: 9, opacity: 0.8 },
+function createStyles(scale: number) {
+  const font = (size: number) => Math.round(size * scale * 10) / 10;
+  return StyleSheet.create({
+  root: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 760,
+    alignSelf: "center",
+    gap: 10,
+  },
+  chevron: { fontSize: font(9), opacity: 0.8 },
   modeRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  modeTitle: { fontSize: 12, fontWeight: "600" },
+  modeTitle: { fontSize: font(12), fontWeight: "600" },
   modeLink: { paddingVertical: 2 },
-  modeLinkText: { fontSize: 10, fontWeight: "600" },
+  modeLinkText: { fontSize: font(10), fontWeight: "600" },
   projectRow: {
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 1,
   },
-  projectName: { fontSize: 12, fontWeight: "600" },
-  projectPath: { fontSize: 10 },
+  projectName: { fontSize: font(12), fontWeight: "600" },
+  projectPath: { fontSize: font(10) },
   hostRow: { gap: 4 },
-  hostCaption: { fontSize: 10, fontWeight: "600", paddingHorizontal: 2 },
+  hostCaption: { fontSize: font(10), fontWeight: "600", paddingHorizontal: 2 },
   hostChips: { gap: 4, paddingRight: 2 },
   hostChip: {
     flexDirection: "row",
@@ -691,8 +791,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     maxWidth: 160,
   },
-  hostChipText: { fontSize: 10, fontWeight: "600" },
-  hostChipStatus: { fontSize: 8, fontWeight: "700" },
+  hostChipText: { fontSize: font(10), fontWeight: "600" },
+  hostChipStatus: { fontSize: font(8), fontWeight: "700" },
   searchRow: {
     height: 34,
     borderRadius: 8,
@@ -702,10 +802,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     gap: 6,
   },
-  searchIcon: { fontSize: 14 },
-  searchInput: { flex: 1, fontSize: 12, paddingVertical: 0 },
+  searchIcon: { fontSize: font(14) },
+  searchInput: { flex: 1, fontSize: font(12), paddingVertical: 0 },
   iconButton: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
-  iconText: { fontSize: 16, lineHeight: 18 },
+  iconText: { fontSize: font(16), lineHeight: font(18) },
   tabsRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
   tabs: { flexDirection: "row", gap: 4 },
   newChip: {
@@ -717,7 +817,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
-  newChipText: { fontSize: 10, fontWeight: "600" },
+  newChipText: { fontSize: font(10), fontWeight: "600" },
   tab: {
     flexDirection: "row",
     alignItems: "center",
@@ -726,15 +826,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 6,
   },
-  tabLabel: { fontSize: 11, fontWeight: "600" },
-  tabCount: { fontSize: 10 },
+  tabLabel: { fontSize: font(11), fontWeight: "600" },
+  tabCount: { fontSize: font(10) },
   errorBox: { padding: 8, borderWidth: 1, borderRadius: 8, gap: 4 },
-  errorText: { fontSize: 11 },
-  retryText: { fontSize: 11, fontWeight: "600" },
-  list: { maxHeight: 360 },
+  errorText: { fontSize: font(11) },
+  retryText: { fontSize: font(11), fontWeight: "600" },
+  list: { flex: 1 },
   empty: { paddingVertical: 22, alignItems: "center", gap: 5 },
-  emptyTitle: { fontSize: 12, fontWeight: "600" },
-  emptyText: { fontSize: 11, textAlign: "center", lineHeight: 15 },
+  emptyTitle: { fontSize: font(12), fontWeight: "600" },
+  emptyText: { fontSize: font(11), textAlign: "center", lineHeight: font(15) },
   row: {
     paddingHorizontal: 2,
     paddingVertical: 7,
@@ -743,9 +843,9 @@ const styles = StyleSheet.create({
   },
   rowLine: { flexDirection: "row", alignItems: "center", gap: 7 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  title: { flex: 1, fontSize: 12, fontWeight: "500" },
+  title: { flex: 1, fontSize: font(12), fontWeight: "500" },
   archivedBadge: {
-    fontSize: 8,
+    fontSize: font(8),
     fontWeight: "700",
     letterSpacing: 0.4,
     borderWidth: 1,
@@ -753,8 +853,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 1,
   },
-  meta: { fontSize: 10 },
-  time: { fontSize: 10, marginLeft: 8 },
+  meta: { fontSize: font(10) },
+  time: { fontSize: font(10), marginLeft: 8 },
   loadMore: { paddingVertical: 10, alignItems: "center" },
-  loadMoreText: { fontSize: 11, fontWeight: "600" },
-});
+  loadMoreText: { fontSize: font(11), fontWeight: "600" },
+  });
+}
+
+type Styles = ReturnType<typeof createStyles>;

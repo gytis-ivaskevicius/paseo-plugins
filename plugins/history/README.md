@@ -3,11 +3,12 @@
 One sidebar row that combines workspace history with a new-workspace button.
 
 - Click the **History** row to search archived and recent sessions.
+- Click the row to open the full-page **History** view, or **+** to open the full-page **New workspace** view. Both work the same on desktop and mobile.
 - Archived entries are the default, with an `ARCHIVED` badge and when they were archived.
 - Recent entries show when they were last used.
 - Click the **+** on the row to open the **New workspace** list with every project on the selected host.
 - To add a brand-new project, use Paseo's built-in new-workspace screen.
-- If more than one host is connected, a **Host** filter switches history and the project list between hosts or **All hosts**.
+- History and the project list default to **All hosts**; the **Host** filter narrows them to one host.
 - Clicking an archived entry opens the archived workspace, where Paseo's own **Restore** action is available.
 
 ## Install
