@@ -8,8 +8,20 @@
 - Native schedules are managed through the `paseo schedule` CLI. Edits send only
   changed fields so expiry, maximum runs and archive-on-finish survive.
 - The failing badge counts both kinds of schedule.
-- Absorbed `paseo-secrets`: the Secrets button opens the old entry manager as a
-  modal over the Cron screen, with no second sidebar row.
+- Absorbed `paseo-secrets` as a second tab on the Cron jobs screen, with no
+  second sidebar row.
+- Secrets moved from a modal to a full-width tab because the host caps a desktop
+  plugin modal at 520px, too narrow for a list beside a detail pane. The tab
+  shows entry size and age, and selects the first entry on wide layouts.
+- Secrets support gopass fields: the editor adds and removes `key: value` rows,
+  writes the `---` prefix, masks values, copies one field at a time, and shows
+  unsupported YAML read-only instead of rewriting it.
+- Secrets run on `gopass` instead of `pass`. Values are read with `--noparsing`
+  so a `key: value` body stays raw, and the plugin creates the gopass mount at
+  `~/.local/share/gopass/stores/root` when it is missing.
+- The add form trims the name and notes, stores the value exactly as entered,
+  can reveal it before saving, and offers Save and add another so several
+  entries go in one pass.
 - The create/edit form uses generic titles and field labels for both kinds.
   Agent provider and model are chosen from discovered options, with a text
   fallback for custom values or failed discovery.

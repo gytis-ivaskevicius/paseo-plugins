@@ -9,19 +9,25 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import {
+  fieldsError,
   nameError,
   secretsGet,
   secretsList,
   secretsRemove,
   secretsSet,
   valueError,
+  type SecretField,
 } from "../shared/secrets";
 
 type Theme = PluginScreenProps["theme"];
 type Layout = PluginScreenProps["layout"];
+
+type EntryInitial =
+  | { name: string; format: "plain"; value: string; notes: string }
+  | { name: string; format: "fields"; fields: SecretField[] };
 
 function messageOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -30,17 +36,51 @@ function messageOf(error: unknown): string {
   return body.replace(/ (?:requestType|code)=.*$/, "");
 }
 
+function entrySize(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+function relativeTime(milliseconds: number): string {
+  const minutes = Math.max(0, Math.round((Date.now() - milliseconds) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(milliseconds).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 function useStyles({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout">) {
   return useMemo(() => {
     const { colors } = theme;
     const pad = layout.compact ? 14 : 20;
     return {
       screen: { flex: 1, backgroundColor: colors.surface0 },
+      header: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 10,
+        paddingHorizontal: pad,
+        paddingVertical: layout.compact ? 10 : 12,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+      },
+      toolbar: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 10,
+        paddingHorizontal: pad,
+        paddingVertical: 8,
+      },
+      subtitle: { color: colors.foregroundMuted, fontSize: 12 },
+      spacer: { flex: 1 },
+      iconButton: { padding: 7, borderRadius: 8, backgroundColor: colors.surface2 },
       body: { flex: 1, flexDirection: layout.compact ? ("column" as const) : ("row" as const) },
       listPane: {
         flex: layout.compact ? 1 : undefined,
-        width: layout.compact ? undefined : 340,
-        maxWidth: layout.compact ? undefined : ("48%" as const),
+        width: layout.compact ? undefined : 320,
+        maxWidth: layout.compact ? undefined : ("40%" as const),
         borderRightWidth: layout.compact ? 0 : 1,
         borderRightColor: colors.border,
         paddingHorizontal: layout.compact ? pad : 12,
@@ -94,6 +134,33 @@ function useStyles({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout"
       },
       masked: { color: colors.foregroundMuted, fontSize: 14, letterSpacing: 2 },
       notes: { color: colors.foreground, fontSize: 14 },
+      fieldsBox: { gap: 6 },
+      fieldsHeading: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "space-between" as const,
+        gap: 8,
+      },
+      fieldRow: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+      },
+      fieldKey: {
+        width: layout.compact ? 90 : 130,
+        color: colors.foregroundMuted,
+        fontSize: 12,
+        fontWeight: "600" as const,
+      },
+      fieldValue: {
+        flex: 1,
+        color: colors.foreground,
+        fontSize: 14,
+        fontFamily: layout.platform === "ios" ? "Menlo" : "monospace",
+      },
       actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
       placeholder: {
         flex: 1,
@@ -103,6 +170,7 @@ function useStyles({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout"
         gap: 10,
       },
       placeholderText: { color: colors.foregroundMuted, fontSize: 14, textAlign: "center" as const },
+      emptyList: { alignItems: "center" as const, paddingVertical: 24, gap: 10 },
       banner: {
         borderWidth: 1,
         borderColor: colors.statusDanger,
@@ -113,6 +181,23 @@ function useStyles({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout"
       bannerText: { color: colors.statusDanger, fontSize: 13 },
       form: { gap: 14 },
       field: { gap: 6 },
+      modeTabs: {
+        flexDirection: "row" as const,
+        gap: 4,
+        alignSelf: "flex-start" as const,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        padding: 3,
+      },
+      modeTab: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
+      modeTabActive: { backgroundColor: colors.surface2 },
+      modeTabText: { color: colors.foregroundMuted, fontSize: 13 },
+      modeTabTextActive: { color: colors.foreground, fontWeight: "600" as const },
+      fieldEditorRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
+      keyInput: { width: layout.compact ? 88 : 130 },
+      fieldValueInput: { flex: 1, minWidth: 0 },
+      hint: { color: colors.foregroundMuted, fontSize: 12 },
       input: {
         borderWidth: 1,
         borderColor: colors.border,
@@ -121,6 +206,16 @@ function useStyles({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout"
         paddingVertical: 9,
         color: colors.foreground,
         backgroundColor: colors.surface2,
+      },
+      valueWrap: { justifyContent: "center" as const },
+      valueInput: { paddingRight: 40 },
+      revealButton: {
+        position: "absolute" as const,
+        right: 6,
+        top: 0,
+        bottom: 0,
+        justifyContent: "center" as const,
+        paddingHorizontal: 6,
       },
       notesInput: { minHeight: 96, textAlignVertical: "top" as const },
       formError: { color: colors.statusDanger, fontSize: 13 },
@@ -230,7 +325,7 @@ function EntryDetail({
   theme: Theme;
   layout: Layout;
   onClose: (() => void) | null;
-  onDeleted: () => void;
+  onDeleted: (name: string) => void;
   onEdited: () => Promise<void>;
 }) {
   const styles = useStyles({ theme, layout });
@@ -248,13 +343,12 @@ function EntryDetail({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  async function copyValue() {
-    if (!detail.data) return;
+  async function copy(value: string, label: string) {
     try {
-      await copyText(detail.data.value);
-      toast.show("Copied to clipboard", { variant: "success" });
+      await copyText(value);
+      toast.show(`Copied ${label}`, { variant: "success" });
     } catch {
-      toast.error("Could not copy the value.");
+      toast.error(`Could not copy ${label}.`);
     }
   }
 
@@ -264,7 +358,7 @@ function EntryDetail({
     try {
       await removeSecret({ name });
       toast.show("Entry deleted", { variant: "success" });
-      onDeleted();
+      onDeleted(name);
     } catch (error) {
       setDeleteError(messageOf(error));
     } finally {
@@ -288,53 +382,141 @@ function EntryDetail({
           </View>
         ) : null}
         {detail.data ? (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.label}>Value</Text>
-              <View style={styles.valueBox}>
-                {revealed ? (
-                  <Text selectable style={styles.value}>
-                    {detail.data.value}
-                  </Text>
-                ) : (
-                  <Text style={styles.masked}>••••••••••</Text>
-                )}
+          detail.data.format === "fields" ? (
+            <>
+              <View style={styles.fieldsBox}>
+                <View style={styles.fieldsHeading}>
+                  <Text style={styles.label}>Fields</Text>
+                  <Action
+                    icon={revealed ? "EyeOff" : "Eye"}
+                    label={revealed ? "Hide values" : "Reveal values"}
+                    onPress={() => setRevealed((value) => !value)}
+                    theme={theme}
+                  />
+                </View>
+                {detail.data.fields.map((field) => (
+                  <View key={field.key} style={styles.fieldRow}>
+                    <Text style={styles.fieldKey}>{field.key}</Text>
+                    <Text selectable={revealed} numberOfLines={1} style={styles.fieldValue}>
+                      {revealed ? field.value : "••••••••••"}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Copy ${field.key}`}
+                      onPress={() => void copy(field.value, field.key)}
+                      style={styles.iconButton}
+                    >
+                      <Icon name="Copy" size={14} color={theme.colors.foregroundMuted} />
+                    </Pressable>
+                  </View>
+                ))}
               </View>
-            </View>
-            <View style={styles.actions}>
-              <Action
-                icon={revealed ? "EyeOff" : "Eye"}
-                label={revealed ? "Hide" : "Reveal"}
-                onPress={() => setRevealed((value) => !value)}
-                theme={theme}
-              />
-              <Action icon="Copy" label="Copy" onPress={() => void copyValue()} theme={theme} />
-              <Action icon="Pencil" label="Edit" onPress={() => setEditing(true)} theme={theme} />
-              <Action
-                icon="Trash2"
-                label="Delete"
-                danger
-                onPress={() => setConfirmDelete(true)}
-                theme={theme}
-              />
-            </View>
-            {detail.data.notes !== "" ? (
-              <View style={styles.field}>
-                <Text style={styles.label}>Notes</Text>
-                <Text selectable style={styles.notes}>
-                  {detail.data.notes}
+              <View style={styles.actions}>
+                <Action icon="Pencil" label="Edit" onPress={() => setEditing(true)} theme={theme} />
+                <Action
+                  icon="Trash2"
+                  label="Delete"
+                  danger
+                  onPress={() => setConfirmDelete(true)}
+                  theme={theme}
+                />
+              </View>
+            </>
+          ) : detail.data.format === "raw" ? (
+            <>
+              <View style={styles.banner}>
+                <Text style={styles.bannerText}>
+                  This entry uses a YAML shape the field editor does not handle, so it is
+                  read-only here. Edit it with `gopass edit` if you need to change it.
                 </Text>
               </View>
-            ) : null}
-          </>
+              <View style={styles.field}>
+                <Text style={styles.label}>Body</Text>
+                <View style={styles.valueBox}>
+                  {revealed ? (
+                    <Text selectable style={styles.value}>
+                      {detail.data.raw}
+                    </Text>
+                  ) : (
+                    <Text style={styles.masked}>••••••••••</Text>
+                  )}
+                </View>
+              </View>
+              <View style={styles.actions}>
+                <Action
+                  icon={revealed ? "EyeOff" : "Eye"}
+                  label={revealed ? "Hide" : "Reveal"}
+                  onPress={() => setRevealed((value) => !value)}
+                  theme={theme}
+                />
+                <Action
+                  icon="Copy"
+                  label="Copy"
+                  onPress={() => void copy(detail.data.raw ?? "", "body")}
+                  theme={theme}
+                />
+                <Action
+                  icon="Trash2"
+                  label="Delete"
+                  danger
+                  onPress={() => setConfirmDelete(true)}
+                  theme={theme}
+                />
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.field}>
+                <Text style={styles.label}>Value</Text>
+                <View style={styles.valueBox}>
+                  {revealed ? (
+                    <Text selectable style={styles.value}>
+                      {detail.data.value}
+                    </Text>
+                  ) : (
+                    <Text style={styles.masked}>••••••••••</Text>
+                  )}
+                </View>
+              </View>
+              <View style={styles.actions}>
+                <Action
+                  icon={revealed ? "EyeOff" : "Eye"}
+                  label={revealed ? "Hide" : "Reveal"}
+                  onPress={() => setRevealed((value) => !value)}
+                  theme={theme}
+                />
+                <Action icon="Copy" label="Copy" onPress={() => void copy(detail.data.value, "value")} theme={theme} />
+                <Action icon="Pencil" label="Edit" onPress={() => setEditing(true)} theme={theme} />
+                <Action
+                  icon="Trash2"
+                  label="Delete"
+                  danger
+                  onPress={() => setConfirmDelete(true)}
+                  theme={theme}
+                />
+              </View>
+              {detail.data.notes !== "" ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>Notes</Text>
+                  <Text selectable style={styles.notes}>
+                    {detail.data.notes}
+                  </Text>
+                </View>
+              ) : null}
+            </>
+          )
         ) : null}
       </ScrollView>
 
-      {editing && detail.data ? (
+      {editing && detail.data && detail.data.format !== "raw" ? (
         <EntryModal
           theme={theme}
           layout={layout}
-          initial={{ name, value: detail.data.value, notes: detail.data.notes }}
+          initial={
+            detail.data.format === "fields"
+              ? { name, format: "fields", fields: detail.data.fields }
+              : { name, format: "plain", value: detail.data.value, notes: detail.data.notes }
+          }
           onClose={() => setEditing(false)}
           onSaved={async () => {
             await detail.refetch();
@@ -391,50 +573,88 @@ function EntryModal({
 }: {
   theme: Theme;
   layout: Layout;
-  initial?: { name: string; value: string; notes: string };
+  initial?: EntryInitial;
   onClose: () => void;
-  onSaved: (name: string) => Promise<void>;
+  onSaved: (name: string, keepOpen: boolean) => Promise<void>;
 }) {
   const styles = useStyles({ theme, layout });
   const editing = initial !== undefined;
   const setSecret = useRpc(secretsSet);
   const [name, setName] = useState(initial?.name ?? "");
-  const [value, setValue] = useState(initial?.value ?? "");
-  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [mode, setMode] = useState<"fields" | "plain">(initial?.format ?? "fields");
+  const [fields, setFields] = useState<SecretField[]>(
+    initial?.format === "fields" ? initial.fields : [{ key: "password", value: "" }],
+  );
+  const [value, setValue] = useState(initial?.format === "plain" ? initial.value : "");
+  const [notes, setNotes] = useState(initial?.format === "plain" ? initial.notes : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [againAfterConfirm, setAgainAfterConfirm] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const canSwitch = !editing;
+  const cleanFields = fields.map((field) => ({ key: field.key.trim(), value: field.value }));
 
-  async function save(overwrite: boolean) {
+  function updateField(index: number, patch: Partial<SecretField>) {
+    setFields((current) =>
+      current.map((field, position) => (position === index ? { ...field, ...patch } : field)),
+    );
+  }
+
+  function removeField(index: number) {
+    setFields((current) => current.filter((_, position) => position !== index));
+  }
+
+  function addField() {
+    setFields((current) => [...current, { key: "", value: "" }]);
+  }
+
+  async function save(overwrite: boolean, again = false) {
+    const cleanName = name.trim();
+    const cleanNotes = notes.trimEnd();
     if (!editing) {
-      const problem = nameError(name);
+      const problem = nameError(cleanName);
       if (problem) {
         setConfirming(false);
         setError(problem);
         return;
       }
     }
-    const valueProblem = valueError(value);
-    if (valueProblem) {
+    const problem = mode === "fields" ? fieldsError(cleanFields) : valueError(value);
+    if (problem) {
       setConfirming(false);
-      setError(valueProblem);
+      setError(problem);
       return;
     }
     const replace = editing || overwrite;
     setSaving(true);
     setError(null);
     try {
-      await setSecret({
-        name,
-        value,
-        notes: notes === "" ? undefined : notes,
-        overwrite: replace,
-      });
-      await onSaved(name);
+      await setSecret(
+        mode === "fields"
+          ? { name: cleanName, fields: cleanFields, overwrite: replace }
+          : {
+              name: cleanName,
+              value,
+              notes: cleanNotes === "" ? undefined : cleanNotes,
+              overwrite: replace,
+            },
+      );
+      setConfirming(false);
+      setAgainAfterConfirm(false);
+      await onSaved(cleanName, again);
+      if (again) {
+        setName("");
+        setFields([{ key: "password", value: "" }]);
+        setValue("");
+        setNotes("");
+        setReveal(false);
+      }
     } catch (caught) {
       const body = messageOf(caught);
       if (!replace && body.startsWith("EXISTS:")) {
         setConfirming(true);
+        setAgainAfterConfirm(again);
         return;
       }
       setError(body);
@@ -455,7 +675,7 @@ function EntryModal({
         {confirming ? (
           <View style={styles.form}>
             <Text style={styles.notes}>
-              {name} already exists. Replacing it overwrites its value and notes.
+              {name} already exists. Replacing it overwrites its contents.
             </Text>
             {error ? <Text style={styles.formError}>{error}</Text> : null}
             <ModalActions
@@ -463,6 +683,7 @@ function EntryModal({
               cancelLabel="Cancel replace"
               onCancel={() => {
                 setConfirming(false);
+                setAgainAfterConfirm(false);
                 setError(null);
               }}
               confirmLabel="Confirm replace"
@@ -470,7 +691,7 @@ function EntryModal({
               busyText="Saving…"
               danger
               busy={saving}
-              onConfirm={() => void save(true)}
+              onConfirm={() => void save(true, againAfterConfirm)}
             />
           </View>
         ) : (
@@ -495,31 +716,135 @@ function EntryModal({
                 />
               )}
             </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Value</Text>
-              <TextInput
-                value={value}
-                onChangeText={setValue}
-                placeholder="Secret value"
-                placeholderTextColor={theme.colors.foregroundMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-                style={styles.input}
-              />
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Notes</Text>
-              <TextInput
-                value={notes}
-                onChangeText={setNotes}
-                placeholder="Optional"
-                placeholderTextColor={theme.colors.foregroundMuted}
-                multiline
-                style={[styles.input, styles.notesInput]}
-              />
-            </View>
+            {canSwitch ? (
+              <View style={styles.modeTabs}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: mode === "fields" }}
+                  onPress={() => setMode("fields")}
+                  style={[styles.modeTab, mode === "fields" ? styles.modeTabActive : null]}
+                >
+                  <Text style={[styles.modeTabText, mode === "fields" ? styles.modeTabTextActive : null]}>
+                    Fields
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: mode === "plain" }}
+                  onPress={() => setMode("plain")}
+                  style={[styles.modeTab, mode === "plain" ? styles.modeTabActive : null]}
+                >
+                  <Text style={[styles.modeTabText, mode === "plain" ? styles.modeTabTextActive : null]}>
+                    Single value
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {mode === "fields" ? (
+              <View style={styles.field}>
+                <View style={styles.fieldsHeading}>
+                  <Text style={styles.label}>Fields</Text>
+                  <Action
+                    icon={reveal ? "EyeOff" : "Eye"}
+                    label={reveal ? "Hide values" : "Reveal values"}
+                    onPress={() => setReveal((shown) => !shown)}
+                    theme={theme}
+                  />
+                </View>
+                {fields.map((field, index) => (
+                  <View key={index} style={styles.fieldEditorRow}>
+                    <TextInput
+                      value={field.key}
+                      onChangeText={(key) => updateField(index, { key })}
+                      placeholder="key"
+                      placeholderTextColor={theme.colors.foregroundMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={[styles.input, styles.keyInput]}
+                    />
+                    <TextInput
+                      value={field.value}
+                      onChangeText={(next) => updateField(index, { value: next })}
+                      placeholder="value"
+                      placeholderTextColor={theme.colors.foregroundMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      secureTextEntry={!reveal}
+                      style={[styles.input, styles.fieldValueInput]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${field.key === "" ? "field" : field.key}`}
+                      onPress={() => removeField(index)}
+                      style={styles.iconButton}
+                    >
+                      <Icon name="X" size={15} color={theme.colors.foregroundMuted} />
+                    </Pressable>
+                  </View>
+                ))}
+                <Pressable accessibilityRole="button" onPress={addField}>
+                  <Text style={styles.link}>+ Add field</Text>
+                </Pressable>
+                <Text style={styles.hint}>
+                  Stored as `---` followed by `key: value` lines, so commands can read one
+                  credential with `gopass show -o NAME KEY`.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.field}>
+                  <Text style={styles.label}>Value</Text>
+                  <View style={styles.valueWrap}>
+                    <TextInput
+                      value={value}
+                      onChangeText={setValue}
+                      placeholder="Secret value"
+                      placeholderTextColor={theme.colors.foregroundMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      secureTextEntry={!reveal}
+                      style={[styles.input, styles.valueInput]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={reveal ? "Hide value" : "Show value"}
+                      onPress={() => setReveal((shown) => !shown)}
+                      style={styles.revealButton}
+                    >
+                      <Icon
+                        name={reveal ? "EyeOff" : "Eye"}
+                        size={16}
+                        color={theme.colors.foregroundMuted}
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+                <View style={styles.field}>
+                  <Text style={styles.label}>Notes</Text>
+                  <TextInput
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder="Optional"
+                    placeholderTextColor={theme.colors.foregroundMuted}
+                    multiline
+                    style={[styles.input, styles.notesInput]}
+                  />
+                </View>
+              </>
+            )}
             {error ? <Text style={styles.formError}>{error}</Text> : null}
+            {!editing ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Save and add another"
+                disabled={saving}
+                onPress={() => void save(false, true)}
+              >
+                <Text style={[styles.link, saving ? styles.disabled : null]}>
+                  Save and add another
+                </Text>
+              </Pressable>
+            ) : null}
             <ModalActions
               styles={styles}
               cancelLabel={editing ? "Cancel edit" : "Cancel add"}
@@ -537,12 +862,7 @@ function EntryModal({
   );
 }
 
-export function SecretsModal({
-  theme,
-  layout,
-  open,
-  onClose,
-}: Pick<PluginScreenProps, "theme" | "layout"> & { open: boolean; onClose: () => void }) {
+export function SecretsPane({ theme, layout }: Pick<PluginScreenProps, "theme" | "layout">) {
   const styles = useStyles({ theme, layout });
   const listSecrets = useRpc(secretsList);
   const toast = useToast();
@@ -562,21 +882,41 @@ export function SecretsModal({
     );
   }, [list.data, filter]);
 
+  useEffect(
+    function selectFirstOnWide() {
+      if (layout.compact || selected !== null) return;
+      const first = entries[0];
+      if (first) setSelected(first.name);
+    },
+    [entries, layout.compact, selected],
+  );
+
+  const total = list.data?.entries.length ?? 0;
+  const countLabel = list.isPending
+    ? "Loading…"
+    : filter.trim() !== ""
+      ? `${entries.length} of ${total} entries`
+      : `${total} ${total === 1 ? "entry" : "entries"}`;
+
   function select(name: string) {
     setSelected(name);
   }
 
-  async function saved(name: string) {
+  async function saved(name: string, keepOpen = false) {
     setFilter("");
     setSelected(name);
     await list.refetch();
-    setAdding(false);
+    if (!keepOpen) setAdding(false);
     toast.show("Entry saved", { variant: "success" });
   }
 
-  async function deleted() {
-    setSelected(null);
-    await list.refetch();
+  async function deleted(name: string) {
+    const result = await list.refetch();
+    const needle = filter.trim().toLowerCase();
+    const next = (result.data?.entries ?? []).find(
+      (entry) => entry.name !== name && entry.name.toLowerCase().includes(needle),
+    );
+    setSelected(layout.compact ? null : (next?.name ?? null));
   }
 
   const listPane = (
@@ -591,12 +931,11 @@ export function SecretsModal({
           autoCorrect={false}
           style={styles.filter}
         />
-        <Action
-          icon="Plus"
-          label="Add"
-          onPress={() => setAdding(true)}
-          theme={theme}
-        />
+        {filter.trim() === "" ? null : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear filter" onPress={() => setFilter("")}>
+            <Text style={styles.link}>Clear</Text>
+          </Pressable>
+        )}
       </View>
       {list.error ? (
         <View style={styles.banner}>
@@ -613,9 +952,14 @@ export function SecretsModal({
         style={{ flex: 1 }}
         ListEmptyComponent={
           list.isPending || list.error ? null : (
-            <Text style={styles.placeholderText}>
-              {filter.trim() === "" ? "No entries in this store." : "No entries match the filter."}
-            </Text>
+            <View style={styles.emptyList}>
+              <Text style={styles.placeholderText}>
+                {filter.trim() === "" ? "No entries in this store yet." : "No entries match the filter."}
+              </Text>
+              {filter.trim() === "" ? (
+                <Action icon="Plus" label="Add entry" onPress={() => setAdding(true)} theme={theme} />
+              ) : null}
+            </View>
           )
         }
         renderItem={({ item }) => (
@@ -633,7 +977,9 @@ export function SecretsModal({
             <Text numberOfLines={1} style={styles.rowName}>
               {item.name}
             </Text>
-            <Text style={styles.rowMeta}>{item.bytes} B</Text>
+            <Text style={styles.rowMeta}>
+              {entrySize(item.bytes)} · {relativeTime(item.updatedAt)}
+            </Text>
           </Pressable>
         )}
       />
@@ -647,7 +993,7 @@ export function SecretsModal({
       theme={theme}
       layout={layout}
       onClose={layout.compact ? () => setSelected(null) : null}
-      onDeleted={() => void deleted()}
+      onDeleted={(name) => void deleted(name)}
       onEdited={async () => {
         await list.refetch();
       }}
@@ -655,34 +1001,50 @@ export function SecretsModal({
   ) : (
     <View style={styles.placeholder}>
       <Icon name="KeyRound" size={28} color={theme.colors.foregroundMuted} />
-      <Text style={styles.placeholderText}>Select an entry to see its value and notes.</Text>
+      <Text style={styles.placeholderText}>Select an entry to see its contents.</Text>
     </View>
   );
 
   return (
-    <Modal title="Secrets" open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <Modal.Content scrollable={false}>
-        <View style={styles.screen}>
-          {layout.compact && selected ? (
-            <View style={styles.body}>{detail}</View>
-          ) : (
-            <View style={styles.body}>
-              {listPane}
-              {layout.compact ? null : detail}
-            </View>
-          )}
-          {adding ? (
-            <EntryModal
-              theme={theme}
-              layout={layout}
-              onClose={() => setAdding(false)}
-              onSaved={async (name) => {
-                await saved(name);
-              }}
-            />
-          ) : null}
-        </View>
-      </Modal.Content>
-    </Modal>
+    <View style={styles.screen}>
+      <View style={styles.toolbar}>
+        <Text style={styles.subtitle}>{countLabel}</Text>
+        <View style={styles.spacer} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refresh entries"
+          onPress={() => void list.refetch()}
+          style={styles.iconButton}
+        >
+          <Icon name="RefreshCw" size={16} color={theme.colors.foreground} />
+        </Pressable>
+        <Action
+          icon="Plus"
+          label={layout.compact ? "Add" : "Add entry"}
+          onPress={() => setAdding(true)}
+          theme={theme}
+        />
+      </View>
+      <View style={styles.body}>
+        {layout.compact && selected ? (
+          detail
+        ) : (
+          <>
+            {listPane}
+            {layout.compact ? null : detail}
+          </>
+        )}
+      </View>
+      {adding ? (
+        <EntryModal
+          theme={theme}
+          layout={layout}
+          onClose={() => setAdding(false)}
+          onSaved={async (name, keepOpen) => {
+            await saved(name, keepOpen);
+          }}
+        />
+      ) : null}
+    </View>
   );
 }

@@ -1,10 +1,10 @@
 import type { PluginOpenScreenInput, PluginScreenParams } from "@getpaseo/plugin/client";
 
 /**
- * The plugin's one screen. Also the sidebar item's id, which is not a free
- * choice: Settings > Sidebar keys its ordering and hidden state on the item id,
- * and a saved `/plugin/paseo-cron/sidebar/jobs` link resolves to the screen
- * of the same id, so renaming either loses both.
+ * The Jobs screen, and the sidebar item's id. The id is not a free choice:
+ * Settings > Sidebar keys its ordering and hidden state on the item id, and a
+ * saved `/plugin/paseo-cron/sidebar/jobs` link resolves to the screen of the
+ * same id, so renaming either loses both.
  */
 export const JOBS_SCREEN_ID = "jobs";
 export const JOBS_TITLE = "Cron jobs";

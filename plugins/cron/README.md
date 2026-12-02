@@ -4,8 +4,8 @@
 
 A Paseo plugin with one **Cron jobs** screen for all recurring work: shell
 commands held by the daemon, and agent prompts held by Paseo's own scheduler.
-One sidebar row, one flat list, no second tab. A **Secrets** button opens entry
-management for the operator's `pass` store.
+One sidebar row with **Jobs** and **Secrets** tabs. The Secrets tab manages
+entries in the operator's `gopass` store.
 
 Create either kind with a name, working directory and cron expression or fixed
 interval; a shell job needs a command, an agent schedule needs a prompt and
@@ -128,10 +128,13 @@ The count is checked about once a minute.
 
 ## Secrets
 
-The **Secrets** button opens a modal over the same screen. It lists, adds,
-reveals, copies, edits and deletes entries in the operator's `pass` store.
-Listing never decrypts values; writing pipes them to `pass insert -m -f` on
-stdin. There is no secret templating in job commands.
+The **Secrets** tab keeps the list and detail side by side at full width instead
+of in a narrow modal. It lists, adds, reveals, copies per field, edits and
+deletes entries in the operator's `gopass` store. An entry can be a single value
+or gopass fields (`---` + `key: value`); the field editor adds and removes rows
+without hand-writing YAML, and unsupported YAML is shown read-only. Values are
+masked until revealed; writing pipes them to `gopass insert -f` on stdin. There
+is no secret templating in job commands.
 
 ## Removing
 

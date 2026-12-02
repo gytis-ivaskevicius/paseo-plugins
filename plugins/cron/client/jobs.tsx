@@ -29,7 +29,7 @@ import { refreshFailureAlert } from "./failure-alert";
 import { useLogFollow } from "./log-follow";
 import { providerOptions, type ProviderOption } from "./providers";
 import { ScheduleDetail, ScheduleRow } from "./schedules";
-import { SecretsModal } from "./secrets";
+import { SecretsPane } from "./secrets";
 import {
   JOBS_TITLE,
   type ItemKey,
@@ -191,7 +191,21 @@ function useStyles({ theme, layout }: PluginSurfaceProps) {
         borderBottomColor: separator,
       },
       title: { color: colors.foreground, fontSize: layout.compact ? 17 : 19, fontWeight: "600" as const },
+      tabs: {
+        flexDirection: "row" as const,
+        gap: 4,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        padding: 3,
+      },
+      tab: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
+      tabActive: { backgroundColor: colors.surface2 },
+      tabText: { color: colors.foregroundMuted, fontSize: 13 },
+      tabTextActive: { color: colors.foreground, fontWeight: "600" as const },
       spacer: { flex: 1 },
+      tabBody: { flex: 1 },
+      hidden: { display: "none" as const },
       body: { flex: 1, flexDirection: "row" as const },
       // On the wide layout the list and the pane split the body evenly.
       list: {
@@ -1049,6 +1063,15 @@ function ItemForm({
 // The surface
 
 export function CronJobs(props: PluginScreenProps) {
+  const [tab, setTab] = useState<"jobs" | "secrets">(
+    props.params.tab === "secrets" ? "secrets" : "jobs",
+  );
+  const [secretsMounted, setSecretsMounted] = useState(tab === "secrets");
+  useEffect(() => {
+    const next = props.params.tab === "secrets" ? "secrets" : "jobs";
+    setTab(next);
+    if (next === "secrets") setSecretsMounted(true);
+  }, [props.params.tab]);
   const styles = useStyles(props);
   const { compact } = props.layout;
   const foreground = props.theme.colors.foreground;
@@ -1065,7 +1088,6 @@ export function CronJobs(props: PluginScreenProps) {
   const [timezone, setTimezone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(!cache.jobsLoaded || !cache.schedulesLoaded);
-  const [secretsOpen, setSecretsOpen] = useState(false);
   const requested = requestedItem(props.params);
   const [pane, setPaneState] = useState<Pane>(function initialPane() {
     cache.pane = paneFor(requested, cache.pane);
@@ -1297,63 +1319,97 @@ export function CronJobs(props: PluginScreenProps) {
     <View style={styles.screen}>
       <View style={styles.header}>
         <Text style={styles.title}>{JOBS_TITLE}</Text>
+        <View style={styles.tabs}>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === "jobs" }}
+            onPress={() => setTab("jobs")}
+            style={[styles.tab, tab === "jobs" ? styles.tabActive : null]}
+          >
+            <Text style={[styles.tabText, tab === "jobs" ? styles.tabTextActive : null]}>
+              Jobs
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === "secrets" }}
+            onPress={() => {
+              setTab("secrets");
+              setSecretsMounted(true);
+            }}
+            style={[styles.tab, tab === "secrets" ? styles.tabActive : null]}
+          >
+            <Text style={[styles.tabText, tab === "secrets" ? styles.tabTextActive : null]}>
+              Secrets
+            </Text>
+          </Pressable>
+        </View>
         <View style={styles.spacer} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={busy ? "Loading" : "Refresh"}
-          disabled={busy}
-          onPress={() => void refresh()}
-          style={styles.iconButton}
-        >
-          {busy ? <ActivityIndicator size="small" color={muted} /> : <Icon name="RefreshCw" size={15} color={foreground} />}
-        </Pressable>
-        <Button styles={styles} kind="ghost" label="Secrets" onPress={() => setSecretsOpen(true)} />
-        <Button styles={styles} label="New" onPress={() => setPane({ kind: "new" })} />
+        {tab === "jobs" ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={busy ? "Loading" : "Refresh"}
+              disabled={busy}
+              onPress={() => void refresh()}
+              style={styles.iconButton}
+            >
+              {busy ? <ActivityIndicator size="small" color={muted} /> : <Icon name="RefreshCw" size={15} color={foreground} />}
+            </Pressable>
+            <Button styles={styles} label="New" onPress={() => setPane({ kind: "new" })} />
+          </>
+        ) : null}
       </View>
 
-      {error !== null ? (
-        <View style={[styles.notice, styles.noticeDanger]}>
-          <Text style={styles.noticeText}>{error}</Text>
+      <View style={[styles.tabBody, tab === "jobs" ? null : styles.hidden]}>
+        {error !== null ? (
+          <View style={[styles.notice, styles.noticeDanger]}>
+            <Text style={styles.noticeText}>{error}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.body}>
+          {showList ? (
+            <ScrollView style={styles.list}>
+              {!jobsLoaded || !schedulesLoaded ? null : items.length === 0 ? (
+                <View style={styles.empty}>
+                  <Text style={styles.emptyText}>
+                    No schedules yet. A schedule runs a shell command or an agent prompt on a repeating cadence.
+                    {dataDir === null ? "" : ` Shell jobs and their runs live in ${dataDir}.`}
+                  </Text>
+                </View>
+              ) : (
+                items.map((item) =>
+                  item.kind === "command" ? (
+                    <JobRow
+                      key={item.key}
+                      styles={styles}
+                      job={item.job}
+                      selected={item.key === selectedKey}
+                      onPress={() => setPane({ kind: "view", id: item.key })}
+                    />
+                  ) : (
+                    <ScheduleRow
+                      key={item.key}
+                      styles={styles}
+                      schedule={item.schedule}
+                      selected={item.key === selectedKey}
+                      onPress={() => setPane({ kind: "view", id: item.key })}
+                    />
+                  ),
+                )
+              )}
+            </ScrollView>
+          ) : null}
+          {showPane ? paneView : null}
+        </View>
+      </View>
+
+      {secretsMounted ? (
+        <View style={[styles.tabBody, tab === "secrets" ? null : styles.hidden]}>
+          <SecretsPane theme={props.theme} layout={props.layout} />
         </View>
       ) : null}
-
-      <View style={styles.body}>
-        {showList ? (
-          <ScrollView style={styles.list}>
-            {!jobsLoaded || !schedulesLoaded ? null : items.length === 0 ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyText}>
-                  No schedules yet. A schedule runs a shell command or an agent prompt on a repeating cadence.
-                  {dataDir === null ? "" : ` Shell jobs and their runs live in ${dataDir}.`}
-                </Text>
-              </View>
-            ) : (
-              items.map((item) =>
-                item.kind === "command" ? (
-                  <JobRow
-                    key={item.key}
-                    styles={styles}
-                    job={item.job}
-                    selected={item.key === selectedKey}
-                    onPress={() => setPane({ kind: "view", id: item.key })}
-                  />
-                ) : (
-                  <ScheduleRow
-                    key={item.key}
-                    styles={styles}
-                    schedule={item.schedule}
-                    selected={item.key === selectedKey}
-                    onPress={() => setPane({ kind: "view", id: item.key })}
-                  />
-                ),
-              )
-            )}
-          </ScrollView>
-        ) : null}
-        {showPane ? paneView : null}
-      </View>
-
-      <SecretsModal theme={props.theme} layout={props.layout} open={secretsOpen} onClose={() => setSecretsOpen(false)} />
     </View>
   );
 }

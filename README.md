@@ -5,7 +5,7 @@ One repository, one CI run, one place to scaffold from.
 
 | Plugin | What it adds | Runtime deps |
 | --- | --- | --- |
-| [`plugins/cron`](plugins/cron) | A **Cron jobs** screen for shell jobs and native agent schedules, with a `pass` secret manager behind a button | `croner` |
+| [`plugins/cron`](plugins/cron) | A **Cron jobs** screen for shell jobs and native agent schedules, with a `gopass` Secrets tab | `croner`, `yaml` |
 | [`plugins/github`](plugins/github) | A **GitHub** worklist of authored pull requests and incoming items | none |
 | [`plugins/history`](plugins/history) | A **History & new workspace** row that replaces Paseo's separate history and new-workspace rows | none |
 | [`plugins/parent-notify`](plugins/parent-notify) | Sends a CLI-created subagent's reply back to the parent agent that launched it | none |

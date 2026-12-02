@@ -1,9 +1,9 @@
 # AGENTS.md
 
-A Paseo plugin that adds one **Cron jobs** screen and sidebar row for shell
-commands held by the daemon and native Paseo agent schedules, with a button
-that opens `pass` entry management. There is no launchd, systemd or crontab
-involvement anywhere.
+A Paseo plugin that adds one **Cron jobs** screen and sidebar row, with Jobs and
+Secrets tabs. Jobs covers shell commands held by the daemon and native Paseo
+agent schedules; Secrets manages `gopass` entries. There is no launchd, systemd
+or crontab involvement anywhere.
 
 Forked from `gpambrozio/paseo-plugins/launchd-jobs`; the client, the cron parser
 and the failure badge are its work.
@@ -15,18 +15,18 @@ and the failure badge are its work.
 | `index.server.ts` / `index.client.tsx` | Wiring only — every RPC contract, the scheduler's start/stop, the screen and row. |
 | `shared/jobs.ts`           | The zod contracts and the `Job` shape both halves agree on.                    |
 | `shared/schedules.ts`      | Zod contracts for native Paseo schedules; reuses `ScheduleSpecSchema`.         |
-| `shared/secrets.ts`        | Moved from `paseo-secrets`: the four secrets RPC contracts and name validation. |
+| `shared/secrets.ts`        | The four secrets RPC contracts, name and field validation.                     |
 | `shared/cron.ts`           | Five-field parsing and the sentences the form previews. No Node imports.       |
 | `server/store.ts`          | `jobs.json`, the log and run files, acknowledgements, atomic writes.           |
 | `server/scheduler.ts`      | Croner instances, `spawn`, streaming into the log, the run record, overlap guard. |
 | `server/jobs.ts`           | The handlers, slugging, and the `Job` composition the screen renders.          |
 | `server/schedules.ts`      | Native schedules through `paseo schedule --json`; only changed fields go to `update`. |
-| `server/secrets.ts`        | Moved from `paseo-secrets`: `pass` list, read, write and delete.                |
+| `server/secrets.ts`        | Moved from `paseo-secrets`: `gopass` list, read, write and delete.              |
 | `server/data-dir.ts`       | `$PASEO_HOME/plugin-data/paseo-cron/`.                                         |
 | `client/jobs.tsx`          | The one screen: flat list, both detail panes, one create/edit form.            |
 | `client/schedules.tsx`     | The agent-schedule row and detail pane.                                       |
 | `client/providers.ts`      | Provider/model choices discovered through `usePaseo().providers`.             |
-| `client/secrets.tsx`       | Moved from `paseo-secrets`; now a modal opened from the screen's button.       |
+| `client/secrets.tsx`       | The Secrets tab: list, detail, field editor and YAML-safe parsing.             |
 | `client/screen.ts`         | The screen id, the `job` param, and how that param seeds the pane.             |
 | `client/sidebar-item.tsx`  | The sidebar row, its failing-count badge and the popover.                      |
 | `client/log-follow.ts`     | Follow mode: the `tail -f` terminal behind the log pane.                       |

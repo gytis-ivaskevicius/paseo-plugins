@@ -1,31 +1,28 @@
 ---
 name: paseo-secrets
-description: Manage entries in the local pass store. Use for listing, reading, adding, or removing secrets from bash.
+description: Manage local gopass entries from bash. Use when listing, reading, adding, or removing secrets.
 ---
 
 # Paseo Secrets
 
-Users can add, edit, reveal, copy, and delete entries from the **Secrets** button on Paseo's **Cron jobs** screen. Agents use `pass` from bash; the plugin has no separate CLI.
+`gopass` is our centralized secrets store. The user manages entries in the **Secrets** tab on Paseo's **Cron jobs** screen; agents use `gopass` from bash.
+
+**Never read a secret into tool output or session history.** Read only names. Pipe a value straight into the consumer; never echo it, log it, or put it in argv.
 
 ```bash
-pass ls
-pass show service/resource
+gopass ls
+gopass env service/resource curl -H "Authorization: Bearer $API_TOKEN" ...
+gopass show -o service/resource username | <consumer>
 
-printf '%s\n%s' "$VALUE" "$NOTES" | pass insert -m -f service/resource
-pass rm -f service/resource
+gopass insert -f service/resource <<'EOF'
+---
+username: alice
+password: hunter2
+EOF
+
+gopass rm -f service/resource               # confirm first
 ```
 
-`insert -m -f` also replaces an existing entry; the value must be one line, notes may follow. Confirm deletion with the user before running `pass rm -f`.
+Keep the `---` header: without it gopass treats line 1 as the password and the first key is unaddressable. `gopass show -o ENTRY FIELD` returns one field; `gopass show -n` returns the raw body. Both are secret output, so never run them bare. Unsupported YAML (comments, nesting) is read-only in the UI.
 
-Read secrets only when needed and never put them in argv, stdout, or logs. Use this store as the default for scripts and sensitive configuration; do not introduce another secret store.
-
-**The store is the only home for a secret.** Never commit one to a git repo — and never commit an encrypted copy (GPG, age, sops) either. A repo is cloned, mirrored and shared, and the key that opens the ciphertext gets separated from it; a secret in a repo has to be treated as public. When something needs to be durable in git, commit the *name* of the store entry, not the value: `ssh/work`, not a `.gpg` file.
-
-When a tool needs a real file (an SSH key, a `.env`), materialise it from the store at that path and keep the store as the canonical copy:
-
-```bash
-pass show ssh/work | head -1 | base64 -d > ~/.ssh/work_ed25519
-chmod 600 ~/.ssh/work_ed25519
-```
-
-Use `PASSWORD_STORE_DIR` for a non-default store and `PASS_BIN` for a non-PATH binary.
+A secret belongs in the store, never in stdout, logs, argv, or git. Commit the entry name (`ssh/work`), not a `.gpg` file.

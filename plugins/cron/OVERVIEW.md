@@ -1,9 +1,8 @@
 # Cron jobs
 
-One Paseo sidebar row and one list for all recurring work: shell commands run by
-the Paseo daemon, and agent prompts run by Paseo's own scheduler. A **Secrets**
-button on the screen opens `pass` entry management; there is no second screen or
-tab.
+One Paseo sidebar row with **Jobs** and **Secrets** tabs. Jobs is one list for
+all recurring work: shell commands run by the Paseo daemon, and agent prompts run
+by Paseo's own scheduler. Secrets manages `gopass` entries.
 
 ## What it does
 
@@ -30,14 +29,15 @@ and run history are files under the plugin's data directory, so they survive a
 plugin reinstall. Cron expressions are read in the daemon's time zone unless a
 job names one.
 
-The Secrets modal talks to the operator's `pass` store. Listing entries never
-decrypts their values; writing one pipes the value to `pass insert -m -f` on
-stdin.
+The Secrets tab talks to the operator's `gopass` store. Listing entries never
+decrypts their values; writing one pipes it to `gopass insert -f` on stdin. The
+field editor writes the `---` + `key: value` shape and refuses to rewrite a YAML
+body it does not understand; such entries are shown read-only.
 
 ## Requirements and limits
 
-Paseo 0.15 or newer, the `paseo` CLI on the daemon's `PATH`, and `pass` only if
-the Secrets button is used. The daemon must be running for a shell job to fire:
+Paseo 0.15 or newer, the `paseo` CLI on the daemon's `PATH`, and `gopass` only if
+the Secrets tab is used. The plugin links `~/.local/share/gopass/stores/root` to the store when the mount is missing; it must resolve to the same directory as `PASSWORD_STORE_DIR`. The daemon must be running for a shell job to fire:
 a run missed while it was stopped is not replayed, and a machine that was asleep
 gets one run when it wakes. A trigger that arrives while the previous shell run
 is still going is skipped and noted in the log.
@@ -46,5 +46,5 @@ is still going is skipped and noted in the log.
 
 Shell jobs live in `jobs.json` under Paseo's plugin data directory, beside a log
 and a JSON-lines history per job. Native schedules stay in
-`$PASEO_HOME/schedules/`, and secrets stay in the `pass` store. Nothing is
+`$PASEO_HOME/schedules/`, and secrets stay in the `gopass` store. Nothing is
 migrated when the plugin is reinstalled.

@@ -20,6 +20,16 @@ export default function contribute(client: PluginClientContext) {
       openScreen(lastJobsScreenInput());
     },
   });
+  client.addCommandCenterItem({
+    id: "open-secrets",
+    title: "Open secrets",
+    icon: "KeyRound",
+    keywords: ["pass", "gopass", "secret", "password", "credential"],
+    context: "global",
+    onSelect({ openScreen }) {
+      openScreen({ screenId: JOBS_SCREEN_ID, params: { tab: "secrets" } });
+    },
+  });
 
   // The screen owns its own refresh timer and releases it on unmount; the
   // alert's poll is this file's to stop.
