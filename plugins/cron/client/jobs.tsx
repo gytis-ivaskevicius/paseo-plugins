@@ -30,6 +30,7 @@ import { useLogFollow } from "./log-follow";
 import { providerOptions, type ProviderOption } from "./providers";
 import { ScheduleDetail, ScheduleRow } from "./schedules";
 import { SecretsPane } from "./secrets";
+import { StatsPane } from "./stats";
 import {
   JOBS_TITLE,
   type ItemKey,
@@ -294,6 +295,19 @@ function useStyles({ theme, layout }: PluginSurfaceProps) {
 }
 
 export type Styles = ReturnType<typeof useStyles>;
+
+function TabButton({ styles, active, label, onPress }: { styles: Styles; active: boolean; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.tab, active ? styles.tabActive : null]}
+    >
+      <Text style={[styles.tabText, active ? styles.tabTextActive : null]}>{label}</Text>
+    </Pressable>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -1062,14 +1076,22 @@ function ItemForm({
 // ---------------------------------------------------------------------------
 // The surface
 
+function tabFrom(params: PluginScreenProps["params"]): "jobs" | "stats" | "secrets" {
+  if (params.tab === "secrets") return "secrets";
+  if (params.tab === "stats") return "stats";
+  return "jobs";
+}
+
 export function CronJobs(props: PluginScreenProps) {
-  const [tab, setTab] = useState<"jobs" | "secrets">(
-    props.params.tab === "secrets" ? "secrets" : "jobs",
-  );
+  const [tab, setTab] = useState<"jobs" | "stats" | "secrets">(function initialTab() {
+    return tabFrom(props.params);
+  });
+  const [statsMounted, setStatsMounted] = useState(tab === "stats");
   const [secretsMounted, setSecretsMounted] = useState(tab === "secrets");
   useEffect(() => {
-    const next = props.params.tab === "secrets" ? "secrets" : "jobs";
+    const next = tabFrom(props.params);
     setTab(next);
+    if (next === "stats") setStatsMounted(true);
     if (next === "secrets") setSecretsMounted(true);
   }, [props.params.tab]);
   const styles = useStyles(props);
@@ -1320,29 +1342,25 @@ export function CronJobs(props: PluginScreenProps) {
       <View style={styles.header}>
         <Text style={styles.title}>{JOBS_TITLE}</Text>
         <View style={styles.tabs}>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === "jobs" }}
-            onPress={() => setTab("jobs")}
-            style={[styles.tab, tab === "jobs" ? styles.tabActive : null]}
-          >
-            <Text style={[styles.tabText, tab === "jobs" ? styles.tabTextActive : null]}>
-              Jobs
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === "secrets" }}
+          <TabButton styles={styles} active={tab === "jobs"} label="Jobs" onPress={() => setTab("jobs")} />
+          <TabButton
+            styles={styles}
+            active={tab === "stats"}
+            label="Stats"
+            onPress={() => {
+              setTab("stats");
+              setStatsMounted(true);
+            }}
+          />
+          <TabButton
+            styles={styles}
+            active={tab === "secrets"}
+            label="Secrets"
             onPress={() => {
               setTab("secrets");
               setSecretsMounted(true);
             }}
-            style={[styles.tab, tab === "secrets" ? styles.tabActive : null]}
-          >
-            <Text style={[styles.tabText, tab === "secrets" ? styles.tabTextActive : null]}>
-              Secrets
-            </Text>
-          </Pressable>
+          />
         </View>
         <View style={styles.spacer} />
         {tab === "jobs" ? (
@@ -1404,6 +1422,12 @@ export function CronJobs(props: PluginScreenProps) {
           {showPane ? paneView : null}
         </View>
       </View>
+
+      {statsMounted ? (
+        <View style={[styles.tabBody, tab === "stats" ? null : styles.hidden]}>
+          <StatsPane theme={props.theme} layout={props.layout} schedules={schedules} active={tab === "stats"} />
+        </View>
+      ) : null}
 
       {secretsMounted ? (
         <View style={[styles.tabBody, tab === "secrets" ? null : styles.hidden]}>

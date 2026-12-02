@@ -181,7 +181,6 @@ export function storeDir(): string {
 
 /** How much of a log the panel gets. Older output is still in the file. */
 export const LOG_TAIL_BYTES = 64 * 1024;
-const RUNS_TAIL_BYTES = 64 * 1024;
 const RECENT_RUNS = 20;
 const LOG_ROTATE_BYTES = 1024 * 1024;
 const RUNS_COMPACT_BYTES = 256 * 1024;
@@ -242,14 +241,19 @@ function parseRun(line: string): RunRecord | null {
 
 /** The most recent runs, newest first. */
 export async function readRuns(id: string): Promise<RunRecord[]> {
-  const { text } = await readTail(runsPath(id), RUNS_TAIL_BYTES);
+  return (await readAllRuns(id)).slice(0, RECENT_RUNS);
+}
+
+/** The whole kept run history, newest first. */
+export async function readAllRuns(id: string): Promise<RunRecord[]> {
+  const { text } = await readTail(runsPath(id), Number.MAX_SAFE_INTEGER);
   const records: RunRecord[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
     const record = parseRun(line);
     if (record !== null) records.push(record);
   }
-  return records.slice(-RECENT_RUNS).reverse();
+  return records.reverse();
 }
 
 /**

@@ -1,50 +1,60 @@
 # Cron jobs
 
-One Paseo sidebar row with **Jobs** and **Secrets** tabs. Jobs is one list for
-all recurring work: shell commands run by the Paseo daemon, and agent prompts run
-by Paseo's own scheduler. Secrets manages `gopass` entries.
+All your recurring work in one Paseo sidebar row: shell commands, scheduled
+agent prompts, and a live dashboard for the machine and the agents.
 
-## What it does
+## What's inside
 
-Each row is a "Command" or an "Agent" with its name, cadence, next run and last
-result. Creating one asks which kind it is: a shell command plus a cron
-expression or fixed interval, or a prompt plus a provider, working directory and
-cadence. A row's detail pane holds its configuration, recent runs and, for a
-shell job, its log tail.
+### Jobs
 
-Shell commands run through your login shell, so they see the same `PATH` and
-startup files as a terminal. Agent schedules start a new agent with the prompt
-on each run; the plugin manages them through the `paseo schedule` CLI, and does
-not touch heartbeats or schedules aimed at an existing agent.
+One list for everything that runs on a schedule.
 
-A red badge beside the sidebar row counts either kind whose last run failed.
-Opening a failing shell job acknowledges it; agent failures are not
-acknowledgeable from this plugin.
+- Shell commands with a five-field cron expression or a fixed interval.
+- Agent schedules with a prompt, provider, working directory and cadence.
+- Next run, recent runs, and a live log tail for shell jobs.
+- Run now, stop a running job, enable or disable without deleting.
+- A failure badge on the sidebar row, with acknowledgement for shell jobs.
 
-## How it works
+### Stats
 
-The plugin's daemon process holds one timer per enabled shell job. Agent
-schedules stay in Paseo's own store and are driven by Paseo. Shell jobs, logs
-and run history are files under the plugin's data directory, so they survive a
-plugin reinstall. Cron expressions are read in the daemon's time zone unless a
-job names one.
+A dashboard for the host and the work it does.
 
-The Secrets tab talks to the operator's `gopass` store. Listing entries never
-decrypts their values; writing one pipes it to `gopass insert -f` on stdin. The
-field editor writes the `---` + `key: value` shape and refuses to rewrite a YAML
-body it does not understand; such entries are shown read-only.
+- Live CPU, memory, CPU temperature, load, network, disk and swap.
+- Memory is ZFS-aware: reclaimable ARC is not counted as pressure.
+- Combined 1-hour to 7-day history chart with tap-to-inspect values.
+- Top CPU-consuming processes with memory footprint.
+- Tokens per day, split into input, output and prompt cache.
+- Cache-hit ratio, reported cost and request count per model.
+- Agent hours per day, summed across parallel sessions, plus model time.
+- Daily chart switches between tokens, cost and requests.
+- Per-day averages, peak agent day, week-over-week token change.
+- Model and project breakdowns.
+- Shell and agent run history with success rates, compute time and per-job rows.
 
-## Requirements and limits
+### Secrets
 
-Paseo 0.15 or newer, the `paseo` CLI on the daemon's `PATH`, and `gopass` only if
-the Secrets tab is used. The plugin links `~/.local/share/gopass/stores/root` to the store when the mount is missing; it must resolve to the same directory as `PASSWORD_STORE_DIR`. The daemon must be running for a shell job to fire:
-a run missed while it was stopped is not replayed, and a machine that was asleep
-gets one run when it wakes. A trigger that arrives while the previous shell run
-is still going is skipped and noted in the log.
+A `gopass` front end that stays inside Paseo.
 
-## Data
+- List, add, reveal, copy, edit and delete entries without a terminal.
+- Single-value entries or gopass fields with a row-based editor.
+- Values stay masked until revealed.
+- Unsupported YAML is shown read-only instead of being rewritten.
 
-Shell jobs live in `jobs.json` under Paseo's plugin data directory, beside a log
-and a JSON-lines history per job. Native schedules stay in
-`$PASEO_HOME/schedules/`, and secrets stay in the `gopass` store. Nothing is
-migrated when the plugin is reinstalled.
+## Why it fits Paseo
+
+The Paseo daemon is the scheduler. Nothing is installed into launchd, systemd or
+crontab, and removing the plugin removes every timer. Schedules survive plugin
+reinstalls, and the same screen works on every device that can view the daemon.
+
+## Typical uses
+
+- Nightly backups, syncs and cleanup commands.
+- Morning reports and periodic agent prompts.
+- Watching token spend and cache efficiency across models.
+- Finding the process that is pinning the machine.
+- Keeping an eye on job reliability and failed runs.
+
+## Requirements
+
+Paseo 0.15 or newer, the `paseo` CLI on the daemon for agent schedules, and
+`gopass` only if the Secrets tab is used.
