@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import type { UsageDay, UsageModel, UsageProject, UsageStats, UsageTotals } from "../shared/stats";
 import { dataPath } from "./data-dir";
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 const CACHE_FILE = () => dataPath("stats/usage-cache.json");
 const ACTIVE_GAP_MS = 15 * 60 * 1000;
 const REFRESH_MS = 30_000;
@@ -19,6 +19,8 @@ interface Agg {
   o: number;
   cr: number;
   cw: number;
+  cacheWarmRequests: number;
+  cacheColdRequests: number;
   rz: number;
   cost: number;
   ms: number;
@@ -50,7 +52,7 @@ let lastSaveAt = 0;
 let stopped = false;
 
 function emptyAgg(): Agg {
-  return { r: 0, i: 0, o: 0, cr: 0, cw: 0, rz: 0, cost: 0, ms: 0 };
+  return { r: 0, i: 0, o: 0, cr: 0, cw: 0, cacheWarmRequests: 0, cacheColdRequests: 0, rz: 0, cost: 0, ms: 0 };
 }
 
 function addAgg(target: Agg, source: Agg): void {
@@ -59,6 +61,8 @@ function addAgg(target: Agg, source: Agg): void {
   target.o += source.o;
   target.cr += source.cr;
   target.cw += source.cw;
+  target.cacheWarmRequests += source.cacheWarmRequests;
+  target.cacheColdRequests += source.cacheColdRequests;
   target.rz += source.rz;
   target.cost += source.cost;
   target.ms += source.ms;
@@ -66,6 +70,13 @@ function addAgg(target: Agg, source: Agg): void {
 
 function number(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export function cacheRequestCounts(input: number, cacheRead: number, cacheWrite: number) {
+  return {
+    cacheWarmRequests: cacheRead > 0 ? 1 : 0,
+    cacheColdRequests: cacheRead === 0 && (input > 0 || cacheWrite > 0) ? 1 : 0,
+  };
 }
 
 function text(value: unknown): string {
@@ -115,6 +126,8 @@ function addUsage(state: FileState, at: number, key: string, agg: Omit<Agg, "r">
   target.o += agg.o;
   target.cr += agg.cr;
   target.cw += agg.cw;
+  target.cacheWarmRequests += agg.cacheWarmRequests;
+  target.cacheColdRequests += agg.cacheColdRequests;
   target.rz += agg.rz;
   target.cost += agg.cost;
   target.ms += agg.ms;
@@ -154,11 +167,15 @@ function parseLine(state: FileState, line: string): void {
   const cost = stats.cost !== null && typeof stats.cost === "object" ? number((stats.cost as Record<string, unknown>).total) : number(stats.cost);
   const provider = text(body.provider) || "unknown";
   const model = text(body.model) || "unknown";
+  const input = number(stats.input);
+  const cacheRead = number(stats.cacheRead);
+  const cacheWrite = number(stats.cacheWrite);
   addUsage(state, at, `${provider}\u0001${model}`, {
-    i: number(stats.input),
+    i: input,
     o: number(stats.output),
-    cr: number(stats.cacheRead),
-    cw: number(stats.cacheWrite),
+    cr: cacheRead,
+    cw: cacheWrite,
+    ...cacheRequestCounts(input, cacheRead, cacheWrite),
     rz: number(stats.reasoning),
     cost,
     ms: number(body.durationMs),
@@ -310,6 +327,8 @@ function ratio(cacheRead: number, input: number): number {
 function totalsOf(agg: Agg, sessions: number, agentMs: number): UsageTotals {
   return {
     requests: agg.r,
+    cacheWarmRequests: agg.cacheWarmRequests,
+    cacheColdRequests: agg.cacheColdRequests,
     input: agg.i,
     output: agg.o,
     cacheRead: agg.cr,

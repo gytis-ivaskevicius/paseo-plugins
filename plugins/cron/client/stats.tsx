@@ -19,7 +19,7 @@ interface StatsPaneProps {
 
 const RANGE_LABELS = { "1h": "1h", "6h": "6h", "24h": "24h", "7d": "7d" } as const;
 const HOST_BUCKETS = { "1h": 60, "6h": 72, "24h": 96, "7d": 84 } as const;
-const USAGE_RANGES = [7, 30, 90, 0] as const;
+const USAGE_RANGES = [1, 7, 30, 90, 0] as const;
 const JOB_RANGES = [7, 30, 90] as const;
 
 const state = {
@@ -776,7 +776,7 @@ function UsageSection({ data, days, onDays, styles, theme }: { data: UsageStats 
         </View>
         <Segmented
           value={days}
-          options={USAGE_RANGES.map((value) => ({ value, label: value === 0 ? "All" : `${value}d` }))}
+          options={USAGE_RANGES.map((value) => ({ value, label: value === 0 ? "All" : value === 1 ? "Today" : `${value}d` }))}
           onChange={onDays}
           styles={styles}
         />
@@ -854,6 +854,7 @@ function UsageSection({ data, days, onDays, styles, theme }: { data: UsageStats 
                     <View style={{ flex: 2.4 }}>
                       <Text numberOfLines={1} style={styles.cellStrong}>{model.model}</Text>
                       <Text numberOfLines={1} style={styles.cellMuted}>{model.provider}</Text>
+                      <Text numberOfLines={1} style={styles.cellMuted}>{compact(model.cacheWarmRequests)} warm · {compact(model.cacheColdRequests)} cold</Text>
                       <View style={styles.shareTrack}>
                         <View style={[styles.shareFill, { width: `${share > 0 ? (model.tokens / share) * 100 : 0}%` as `${number}%`, backgroundColor: theme.colors.accent }]} />
                       </View>
@@ -867,6 +868,7 @@ function UsageSection({ data, days, onDays, styles, theme }: { data: UsageStats 
               })}
             </View>
           )}
+          {data.models.length > 0 ? <Text style={styles.cardSub}>Warm means cache-read tokens were reported; cold means prompt tokens were reported with no cache read. Cache % is token-weighted.</Text> : null}
         </View>
         <View style={styles.card}>
           <Text style={styles.cardTitle}>By project</Text>

@@ -86,6 +86,8 @@ export const UsageDaysSchema = z.number().int().min(0).max(3650);
 
 const UsageTotalsSchema = z.object({
   requests: z.number(),
+  cacheWarmRequests: z.number(),
+  cacheColdRequests: z.number(),
   input: z.number(),
   output: z.number(),
   cacheRead: z.number(),
