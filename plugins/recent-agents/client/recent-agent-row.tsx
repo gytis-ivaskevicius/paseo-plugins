@@ -150,6 +150,18 @@ function shortProjectName(name: string): string {
   return name.split("/").at(-1) ?? name;
 }
 
+const PROJECT_COLORS = [
+  "#dc7079", "#c17dcc", "#788fce", "#4da4ce", "#4aa79b", "#68aa70", "#cb984f", "#d47799",
+  "#b1816b", "#7c98a5", "#b5bf49", "#cbb044", "#d77d55", "#49a5af", "#9078ba", "#8aa85e",
+  "#c7778d", "#61a096", "#8192b4", "#b684b5", "#5a9cac", "#8ba66d", "#cb9869", "#d27a7a",
+];
+
+function projectColor(name: string): string {
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+  return PROJECT_COLORS[Math.abs(hash) % PROJECT_COLORS.length] ?? PROJECT_COLORS[0]!;
+}
+
 export function RecentAgentRow({
   workspaceRef,
   theme,
@@ -185,6 +197,7 @@ export function RecentAgentRow({
   const pinned = workspace.pinnedAt !== null;
   const title = workspace.title ?? latestChat?.title ?? workspace.name;
   const projectName = shortProjectName(workspace.projectDisplayName);
+  const projectTint = projectColor(workspace.projectDisplayName);
   const branch = workspace.branch === "main" || workspace.branch === "master" ? null : workspace.branch;
   const status = statusLabel(theme, workspace.indicator);
   const muted = theme.colors.foregroundMuted;
@@ -235,8 +248,8 @@ export function RecentAgentRow({
           </Text>
           <View style={styles.meta}>
             <View style={[styles.metaItem, styles.projectItem]}>
-              <Icon name="Folder" size={11} color={muted} />
-              <Text numberOfLines={1} style={[styles.metaText, { color: muted }]}>
+              <Icon name="Folder" size={11} color={projectTint} />
+              <Text numberOfLines={1} style={[styles.metaText, { color: projectTint }]}>
                 {projectName}
               </Text>
             </View>
