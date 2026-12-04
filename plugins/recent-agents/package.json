@@ -20,6 +20,7 @@
   "files": [
     "paseo-plugin.json",
     "index.client.tsx",
+    "index.server.ts",
     "client/",
     "README.md",
     "!**/*.test.ts"

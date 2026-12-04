@@ -26,7 +26,7 @@ const styles = StyleSheet.create({
   metaText: { fontSize: 11, lineHeight: 16, flexShrink: 1 },
   metaSeparator: { fontSize: 11, lineHeight: 16, opacity: 0.6 },
   trailing: { flexDirection: "row", alignItems: "flex-start", gap: 2, flexShrink: 0 },
-  statusSlot: { height: 18, alignItems: "center", justifyContent: "center" },
+  statusSlot: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusLabel: { fontSize: 10, lineHeight: 16, fontWeight: "500", flexShrink: 0 },
   menuButton: {
